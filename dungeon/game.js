@@ -1,0 +1,696 @@
+'use strict';
+// 灯火の迷宮 — スマホ向けターン制ミニダンジョン
+
+const W = 32, H = 32;
+const WALL = 0, FLOOR = 1, STAIRS = 2;
+const MAX_FLOOR = 10;
+const VIEW_COLS = 11;
+const SAVE_KEY = 'tomoshibi-save-v1';
+const BEST_KEY = 'tomoshibi-best-v1';
+
+const ri = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+
+const MONSTERS = {
+  rat:   { name: '苔ネズミ',   ch: '🐀', hp: 4,  atk: 2,  def: 0, xp: 2,  min: 1, max: 4 },
+  bat:   { name: '影コウモリ', ch: '🦇', hp: 5,  atk: 3,  def: 0, xp: 3,  min: 1, max: 6, erratic: true },
+  snake: { name: '毒ヘビ',     ch: '🐍', hp: 8,  atk: 3,  def: 1, xp: 5,  min: 3, max: 8, poison: true },
+  skel:  { name: '骨の兵士',   ch: '💀', hp: 13, atk: 5,  def: 2, xp: 7,  min: 4, max: 10 },
+  ghost: { name: 'さまよう灯', ch: '👻', hp: 9,  atk: 6,  def: 1, xp: 8,  min: 5, max: 10, phase: true },
+  golem: { name: '石くれ',     ch: '🗿', hp: 24, atk: 8,  def: 4, xp: 12, min: 7, max: 10, slow: true },
+  boss:  { name: '深淵の目',   ch: '👁️', hp: 70, atk: 9,  def: 4, xp: 0,  boss: true },
+};
+
+const ITEMS = {
+  potion: { ch: '🧪', name: '回復薬' },
+  oil:    { ch: '🪔', name: '灯油' },
+  sword:  { ch: '🗡️', name: '剣のかけら' },
+  shield: { ch: '🛡️', name: '盾のかけら' },
+  scroll: { ch: '📜', name: '地図の巻物' },
+  bomb:   { ch: '💣', name: '爆弾' },
+};
+
+let S = null; // game state
+
+// ---------- map generation ----------
+function idx(x, y) { return y * W + x; }
+function inB(x, y) { return x >= 0 && y >= 0 && x < W && y < H; }
+function tile(x, y) { return inB(x, y) ? S.map[idx(x, y)] : WALL; }
+function walkable(x, y) { return tile(x, y) !== WALL; }
+
+function genFloor(depth) {
+  const map = new Array(W * H).fill(WALL);
+  const rooms = [];
+  for (let t = 0; t < 300 && rooms.length < 9; t++) {
+    const w = ri(4, 8), h = ri(4, 6);
+    const x = ri(1, W - w - 1), y = ri(1, H - h - 1);
+    if (rooms.some(r => x - 1 < r.x + r.w && x + w + 1 > r.x && y - 1 < r.y + r.h && y + h + 1 > r.y)) continue;
+    rooms.push({ x, y, w, h, cx: x + (w >> 1), cy: y + (h >> 1) });
+  }
+  for (const r of rooms) for (let yy = r.y; yy < r.y + r.h; yy++) for (let xx = r.x; xx < r.x + r.w; xx++) map[yy * W + xx] = FLOOR;
+  const carve = (a, b) => {
+    let x = a.cx, y = a.cy;
+    const hFirst = Math.random() < .5;
+    const stepX = () => { while (x !== b.cx) { x += Math.sign(b.cx - x); map[y * W + x] = FLOOR; } };
+    const stepY = () => { while (y !== b.cy) { y += Math.sign(b.cy - y); map[y * W + x] = FLOOR; } };
+    if (hFirst) { stepX(); stepY(); } else { stepY(); stepX(); }
+  };
+  // 近い順につなぐ（最小全域木っぽく）
+  const connected = [rooms[0]], rest = rooms.slice(1);
+  while (rest.length) {
+    let best = null, bd = 1e9;
+    for (const r of rest) for (const c of connected) {
+      const d = Math.abs(r.cx - c.cx) + Math.abs(r.cy - c.cy);
+      if (d < bd) { bd = d; best = [r, c]; }
+    }
+    carve(best[1], best[0]);
+    connected.push(best[0]); rest.splice(rest.indexOf(best[0]), 1);
+  }
+  for (let i = 0; i < 2; i++) carve(pick(rooms), pick(rooms)); // ループを少し
+  return { map, rooms };
+}
+
+function bfs(map, sx, sy, passAll) {
+  const dist = new Array(W * H).fill(-1);
+  const q = [idx(sx, sy)]; dist[q[0]] = 0;
+  for (let h = 0; h < q.length; h++) {
+    const i = q[h], x = i % W, y = (i / W) | 0;
+    for (const [dx, dy] of DIRS) {
+      const nx = x + dx, ny = y + dy;
+      if (!inB(nx, ny)) continue;
+      const ni = idx(nx, ny);
+      if (dist[ni] >= 0 || (!passAll && map[ni] === WALL)) continue;
+      dist[ni] = dist[i] + 1; q.push(ni);
+    }
+  }
+  return dist;
+}
+
+function makeMonster(kind, x, y, depth) {
+  const m = MONSTERS[kind];
+  const bonus = m.boss ? 0 : Math.max(0, depth - m.min);
+  const hp = m.hp + Math.floor(bonus * 1.5);
+  return { kind, x, y, hp, maxHp: hp, atk: m.atk + (bonus >> 1), def: m.def + (bonus >> 2), awake: false, vx: x, vy: y };
+}
+
+function newFloor(depth) {
+  const { map, rooms } = genFloor(depth);
+  S.map = map; S.depth = depth;
+  S.seen = new Array(W * H).fill(0);
+  S.enemies = []; S.items = [];
+  const start = rooms[0];
+  S.p.x = start.cx; S.p.y = start.cy; S.p.vx = S.p.x; S.p.vy = S.p.y;
+  const dist = bfs(map, start.cx, start.cy);
+  const far = rooms.slice(1).sort((a, b) => dist[idx(b.cx, b.cy)] - dist[idx(a.cx, a.cy)])[0];
+  const occupied = new Set([idx(start.cx, start.cy)]);
+  const freeIn = (r) => {
+    for (let t = 0; t < 50; t++) {
+      const x = ri(r.x, r.x + r.w - 1), y = ri(r.y, r.y + r.h - 1);
+      const i = idx(x, y);
+      if (!occupied.has(i) && map[i] === FLOOR) { occupied.add(i); return [x, y]; }
+    }
+    return null;
+  };
+  if (depth < MAX_FLOOR) {
+    map[idx(far.cx, far.cy)] = STAIRS; occupied.add(idx(far.cx, far.cy));
+  } else {
+    S.enemies.push(makeMonster('boss', far.cx, far.cy, depth)); occupied.add(idx(far.cx, far.cy));
+  }
+  const others = rooms.slice(1);
+  const kinds = Object.keys(MONSTERS).filter(k => !MONSTERS[k].boss && depth >= MONSTERS[k].min && depth <= MONSTERS[k].max);
+  const nEnemies = 3 + Math.floor(depth * 0.8);
+  for (let i = 0; i < nEnemies; i++) {
+    const p = freeIn(pick(others)); if (!p) continue;
+    S.enemies.push(makeMonster(pick(kinds), p[0], p[1], depth));
+  }
+  const loot = ['oil'];
+  if (depth % 2 === 1) loot.push('potion');
+  const pool = ['potion', 'potion', 'oil', 'sword', 'shield', 'scroll', 'bomb', 'bomb'];
+  const extra = ri(2, 3);
+  for (let i = 0; i < extra; i++) loot.push(pick(pool));
+  for (const kind of loot) {
+    const p = freeIn(pick(rooms)); if (!p) continue;
+    S.items.push({ kind, x: p[0], y: p[1] });
+  }
+  computeFov();
+  if (depth === MAX_FLOOR) log('空気が重い……最深部だ。何かがこちらを見ている。', 'warn');
+  else log(`地下${depth}階に降りた。`);
+}
+
+// ---------- state ----------
+function newGame() {
+  S = {
+    p: { x: 0, y: 0, vx: 0, vy: 0, hp: 20, maxHp: 20, atk: 3, def: 0, lv: 1, xp: 0, next: 8, oil: 120, maxOil: 160, poison: 0, potions: 2, bombs: 0 },
+    depth: 1, turns: 0, kills: 0, logs: [], over: false, won: false,
+  };
+  newFloor(1);
+  log('灯りが尽きる前に、迷宮の底へ。');
+  save();
+}
+
+function save() {
+  if (!S || S.over) { localStorage.removeItem(SAVE_KEY); return; }
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {}
+}
+function loadSave() {
+  try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.map ? s : null; } catch (e) { return null; }
+}
+function getBest() {
+  try { return JSON.parse(localStorage.getItem(BEST_KEY)) || null; } catch (e) { return null; }
+}
+function recordBest() {
+  const b = getBest();
+  const score = S.won ? 1000 - S.turns / 10 : S.depth * 10;
+  if (!b || score > b.score) localStorage.setItem(BEST_KEY, JSON.stringify({ score, depth: S.depth, won: S.won, turns: S.turns, lv: S.p.lv }));
+}
+
+function log(msg, cls) {
+  S.logs.push({ msg, cls });
+  if (S.logs.length > 30) S.logs.shift();
+}
+
+// ---------- FOV ----------
+function lightRadius() {
+  const o = S.p.oil;
+  return o > 100 ? 5.5 : o > 50 ? 4.5 : o > 20 ? 3.5 : o > 0 ? 2.5 : 1.5;
+}
+let vis = new Float32Array(W * H);
+function los(x0, y0, x1, y1) {
+  let dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx - dy;
+  let x = x0, y = y0;
+  while (true) {
+    if (x === x1 && y === y1) return true;
+    if (!(x === x0 && y === y0) && tile(x, y) === WALL) return false;
+    const e2 = 2 * err;
+    if (e2 > -dy) { err -= dy; x += sx; }
+    if (e2 < dx) { err += dx; y += sy; }
+  }
+}
+function computeFov() {
+  vis = new Float32Array(W * H);
+  const r = lightRadius(), R = Math.ceil(r);
+  const { x: px, y: py } = S.p;
+  for (let y = py - R; y <= py + R; y++) for (let x = px - R; x <= px + R; x++) {
+    if (!inB(x, y)) continue;
+    const d = Math.hypot(x - px, y - py);
+    if (d > r) continue;
+    if (los(px, py, x, y)) {
+      vis[idx(x, y)] = Math.max(0.3, 1 - (d / (r + 0.8)) ** 2);
+      S.seen[idx(x, y)] = 1;
+    }
+  }
+}
+const visible = (x, y) => inB(x, y) && vis[idx(x, y)] > 0;
+
+// ---------- turn logic ----------
+const enemyAt = (x, y) => S.enemies.find(e => e.x === x && e.y === y);
+
+function dmgCalc(atk, def) { return Math.max(1, atk - def + ri(-1, 1)); }
+
+function playerAct(dx, dy) {
+  if (!S || S.over || busy) return false;
+  const p = S.p, tx = p.x + dx, ty = p.y + dy;
+  const e = enemyAt(tx, ty);
+  if (e) {
+    const d = dmgCalc(p.atk, e.def);
+    e.hp -= d; e.awake = true;
+    popup(tx, ty, `-${d}`, '#ffd36e'); bump(p, dx, dy); flash(e);
+    if (e.hp <= 0) killEnemy(e);
+  } else if (walkable(tx, ty)) {
+    p.x = tx; p.y = ty;
+    const it = S.items.find(i => i.x === tx && i.y === ty);
+    if (it) pickUp(it);
+  } else {
+    return false;
+  }
+  endTurn();
+  return true;
+}
+
+function killEnemy(e) {
+  const m = MONSTERS[e.kind];
+  S.enemies.splice(S.enemies.indexOf(e), 1);
+  S.kills++;
+  if (m.boss) {
+    log(`${m.name}を倒した！ 迷宮に光が満ちていく……`, 'good');
+    S.won = true; S.over = true;
+    setTimeout(showEnd, 700);
+    return;
+  }
+  log(`${m.name}を倒した。(+${m.xp}経験)`);
+  gainXp(m.xp);
+}
+
+function gainXp(n) {
+  const p = S.p; p.xp += n;
+  while (p.xp >= p.next) {
+    p.xp -= p.next; p.lv++; p.next = Math.floor(p.next * 1.45) + 2;
+    p.maxHp += 6; p.hp = Math.min(p.maxHp, p.hp + 12); p.atk += 1;
+    if (p.lv % 3 === 0) p.def += 1;
+    log(`レベル${p.lv}に上がった！ 体に力がみなぎる。`, 'good');
+    popup(p.x, p.y, 'LEVEL UP', '#8fe388');
+  }
+}
+
+function pickUp(it) {
+  const p = S.p;
+  S.items.splice(S.items.indexOf(it), 1);
+  switch (it.kind) {
+    case 'potion': p.potions++; log('回復薬を拾った。'); break;
+    case 'bomb': p.bombs++; log('爆弾を拾った。'); break;
+    case 'oil': p.oil = Math.min(p.maxOil, p.oil + 60); log('灯油を注ぎ足した。灯りが強くなる。', 'good'); break;
+    case 'sword': p.atk++; log('剣のかけらで武器を鍛えた。攻撃+1', 'good'); break;
+    case 'shield': p.def++; log('盾のかけらで守りを固めた。防御+1', 'good'); break;
+    case 'scroll':
+      for (let i = 0; i < W * H; i++) if (S.map[i] !== WALL) S.seen[i] = 1;
+      log('地図の巻物を読んだ。この階の構造がわかった。', 'good'); break;
+  }
+}
+
+function endTurn() {
+  const p = S.p;
+  S.turns++;
+  if (p.oil > 0) {
+    p.oil--;
+    if (p.oil === 20) log('灯りが弱くなってきた……', 'warn');
+    if (p.oil === 0) log('灯りが消えた！ 闇が体を蝕む。', 'bad');
+  } else if (S.turns % 4 === 0) {
+    hurtPlayer(1, '闇');
+  }
+  if (p.poison > 0) { p.poison--; hurtPlayer(1, '毒'); }
+  if (S.over) return afterTurn();
+
+  if (tile(p.x, p.y) === STAIRS) {
+    newFloor(S.depth + 1);
+    return afterTurn();
+  }
+  computeFov();
+  enemiesAct();
+  computeFov();
+  afterTurn();
+}
+
+function afterTurn() {
+  if (!S.won && S.p.hp <= 0) { S.p.hp = 0; S.over = true; setTimeout(showEnd, 600); }
+  if (S.over) recordBest();
+  save();
+  updateHud();
+}
+
+function hurtPlayer(d, src) {
+  const p = S.p;
+  p.hp -= d;
+  popup(p.x, p.y, `-${d}`, '#ff6b6b'); flash(p);
+  if (p.hp <= 0 && !S.over) { p.hp = 0; S.over = true; S.killer = src; log(`${src}に倒れた……`, 'bad'); }
+}
+
+function enemiesAct() {
+  const p = S.p;
+  const dist = bfs(S.map, p.x, p.y);
+  const r = lightRadius();
+  for (const e of S.enemies.slice()) {
+    if (S.over) return;
+    const m = MONSTERS[e.kind];
+    const md = Math.abs(e.x - p.x) + Math.abs(e.y - p.y);
+    if (!e.awake && (visible(e.x, e.y) || md <= 2) && (Math.random() < 0.75 || md <= r)) e.awake = true;
+    if (!e.awake) { if (Math.random() < 0.3) wander(e); continue; }
+    if (m.slow && S.turns % 2 === 0) continue;
+    if (m.boss) {
+      e.cool = (e.cool || 0) + 1;
+      if (e.cool >= 5 && S.enemies.length < 8) {
+        e.cool = 0;
+        const spots = DIRS.map(([dx, dy]) => [e.x + dx, e.y + dy]).filter(([x, y]) => walkable(x, y) && !enemyAt(x, y) && !(x === p.x && y === p.y));
+        if (spots.length) {
+          const [sx, sy] = pick(spots);
+          const minion = makeMonster(pick(['bat', 'ghost', 'skel']), sx, sy, S.depth);
+          minion.awake = true; S.enemies.push(minion);
+          log(`${m.name}が闇から眷属を呼び出した！`, 'warn');
+          continue;
+        }
+      }
+    }
+    if (md === 1) { enemyAttack(e); continue; }
+    if (m.erratic && Math.random() < 0.4) { wander(e); continue; }
+    let best = null, bd = 1e9;
+    for (const [dx, dy] of DIRS) {
+      const nx = e.x + dx, ny = e.y + dy;
+      if (!inB(nx, ny) || enemyAt(nx, ny) || (nx === p.x && ny === p.y)) continue;
+      let d;
+      if (m.phase) d = Math.abs(nx - p.x) + Math.abs(ny - p.y);
+      else { if (!walkable(nx, ny)) continue; d = dist[idx(nx, ny)]; if (d < 0) continue; }
+      if (d < bd) { bd = d; best = [nx, ny]; }
+    }
+    if (best) { e.x = best[0]; e.y = best[1]; }
+    if (md > 14) e.awake = false;
+  }
+}
+
+function wander(e) {
+  const [dx, dy] = pick(DIRS);
+  const nx = e.x + dx, ny = e.y + dy;
+  if (walkable(nx, ny) && !enemyAt(nx, ny) && !(nx === S.p.x && ny === S.p.y)) { e.x = nx; e.y = ny; }
+}
+
+function enemyAttack(e) {
+  const m = MONSTERS[e.kind], p = S.p;
+  if (Math.random() < 0.1) { log(`${m.name}の攻撃をかわした。`); popup(p.x, p.y, 'miss', '#aaa'); return; }
+  const d = dmgCalc(e.atk, p.def);
+  bump(e, Math.sign(p.x - e.x), Math.sign(p.y - e.y));
+  log(`${m.name}の攻撃！ ${d}のダメージ。`, 'bad');
+  hurtPlayer(d, m.name);
+  if (m.poison && Math.random() < 0.5) { p.poison = 4; log('毒を受けた！', 'bad'); }
+}
+
+function usePotion() {
+  if (!S || S.over || busy || S.p.potions <= 0) return;
+  const p = S.p;
+  p.potions--;
+  const h = Math.min(p.maxHp - p.hp, 12 + Math.floor(p.maxHp * 0.3));
+  p.hp += h; p.poison = 0;
+  popup(p.x, p.y, `+${h}`, '#8fe388');
+  log(`回復薬を飲んだ。HPが${h}回復した。`, 'good');
+  endTurn();
+}
+
+function useBomb() {
+  if (!S || S.over || busy || S.p.bombs <= 0) return;
+  const p = S.p;
+  p.bombs--;
+  explosion = { x: p.x, y: p.y, t: 0 };
+  let hit = 0;
+  for (const e of S.enemies.slice()) {
+    if (Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) <= 2) {
+      const d = 10 + S.depth * 2;
+      e.hp -= d; e.awake = true; hit++;
+      popup(e.x, e.y, `-${d}`, '#ffb347');
+      if (e.hp <= 0) killEnemy(e);
+    }
+  }
+  log(hit ? `爆弾が炸裂！ ${hit}体を巻き込んだ。` : '爆弾が炸裂した……が、誰もいなかった。');
+  if (S.over) { afterTurn(); return; }
+  endTurn();
+}
+
+function waitTurn() {
+  if (!S || S.over || busy) return;
+  if (S.p.hp < S.p.maxHp && S.turns % 2 === 0) S.p.hp++;
+  endTurn();
+}
+
+// ---------- rendering ----------
+const cv = document.getElementById('view');
+const ctx = cv.getContext('2d');
+let ts = 32, dpr = 1;
+let popups = [], explosion = null, busy = false;
+const flashes = new Map();
+
+function resize() {
+  const r = cv.getBoundingClientRect();
+  dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  ts = Math.floor(r.width / VIEW_COLS);
+}
+window.addEventListener('resize', resize);
+
+function popup(x, y, text, color) { popups.push({ x, y, text, color, t: 0 }); }
+function flash(ent) { flashes.set(ent, performance.now()); }
+function bump(ent, dx, dy) { ent.bx = dx * 0.35; ent.by = dy * 0.35; }
+
+function drawEmoji(ch, sx, sy, size) {
+  ctx.font = `${size}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(ch, sx, sy + size * 0.05);
+}
+
+function hash(x, y) { let h = x * 374761393 + y * 668265263; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+
+let lastT = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+  requestAnimationFrame(frame);
+  if (!S) { ctx.fillStyle = '#0b0a10'; ctx.fillRect(0, 0, cv.width, cv.height); return; }
+  const k = 1 - Math.pow(0.0001, dt * 1.2);
+  const ents = [S.p, ...S.enemies];
+  for (const e of ents) {
+    if (e.vx === undefined) { e.vx = e.x; e.vy = e.y; }
+    e.vx += (e.x - e.vx) * Math.min(1, k * 12); e.vy += (e.y - e.vy) * Math.min(1, k * 12);
+    if (Math.abs(e.x - e.vx) > 3 || Math.abs(e.y - e.vy) > 3) { e.vx = e.x; e.vy = e.y; }
+    e.bx = (e.bx || 0) * Math.pow(0.001, dt * 6); e.by = (e.by || 0) * Math.pow(0.001, dt * 6);
+  }
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const cw = cv.width / dpr, ch = cv.height / dpr;
+  ctx.fillStyle = '#050407'; ctx.fillRect(0, 0, cw, ch);
+  const camX = S.p.vx + 0.5 - cw / ts / 2, camY = S.p.vy + 0.5 - ch / ts / 2;
+  const x0 = Math.floor(camX), y0 = Math.floor(camY), x1 = Math.ceil(camX + cw / ts), y1 = Math.ceil(camY + ch / ts);
+  const flick = 0.94 + Math.sin(now / 140) * 0.03 + Math.sin(now / 53) * 0.02;
+
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    if (!inB(x, y)) continue;
+    const i = idx(x, y);
+    if (!S.seen[i]) continue;
+    const sx = (x - camX) * ts, sy = (y - camY) * ts;
+    const v = vis[i] ? vis[i] * flick : 0;
+    const t = S.map[i];
+    if (t === WALL) {
+      ctx.fillStyle = '#4a4058'; ctx.fillRect(sx, sy, ts + 1, ts + 1);
+      if (tile(x, y + 1) !== WALL) { ctx.fillStyle = '#6a5c7a'; ctx.fillRect(sx, sy + ts * 0.7, ts + 1, ts * 0.3 + 1); }
+    } else {
+      const n = hash(x, y);
+      ctx.fillStyle = n < 0.5 ? '#6e5a44' : '#64523e'; ctx.fillRect(sx, sy, ts + 1, ts + 1);
+      if (n > 0.85) { ctx.fillStyle = '#54442f'; ctx.fillRect(sx + ts * 0.3, sy + ts * 0.4, ts * 0.15, ts * 0.12); }
+      if (t === STAIRS) {
+        ctx.fillStyle = '#120f16'; ctx.fillRect(sx + ts * 0.15, sy + ts * 0.15, ts * 0.7, ts * 0.7);
+        ctx.fillStyle = '#6a5a45';
+        for (let s = 0; s < 3; s++) ctx.fillRect(sx + ts * (0.2 + s * 0.1), sy + ts * (0.25 + s * 0.2), ts * (0.6 - s * 0.2), ts * 0.08);
+      }
+    }
+    // light / memory shading
+    if (v > 0) {
+      ctx.fillStyle = `rgba(255,170,70,${0.18 * v})`; ctx.fillRect(sx, sy, ts + 1, ts + 1);
+      ctx.fillStyle = `rgba(5,4,7,${(1 - v) * 0.8})`; ctx.fillRect(sx, sy, ts + 1, ts + 1);
+    } else {
+      ctx.fillStyle = 'rgba(5,4,14,0.72)'; ctx.fillRect(sx, sy, ts + 1, ts + 1);
+    }
+  }
+
+  for (const it of S.items) {
+    if (!visible(it.x, it.y)) continue;
+    drawEmoji(ITEMS[it.kind].ch, (it.x + 0.5 - camX) * ts, (it.y + 0.5 - camY) * ts, ts * 0.62);
+  }
+  for (const e of S.enemies) {
+    if (!visible(e.x, e.y)) continue;
+    const m = MONSTERS[e.kind];
+    const sx = (e.vx + e.bx + 0.5 - camX) * ts, sy = (e.vy + e.by + 0.5 - camY) * ts;
+    const f = flashes.get(e);
+    ctx.globalAlpha = f && now - f < 150 ? 0.4 : 1;
+    drawEmoji(m.ch, sx, sy, ts * (m.boss ? 0.95 : 0.74));
+    ctx.globalAlpha = 1;
+    if (e.hp < e.maxHp) {
+      ctx.fillStyle = '#000a'; ctx.fillRect(sx - ts * 0.4, sy - ts * 0.52, ts * 0.8, 4);
+      ctx.fillStyle = '#e05050'; ctx.fillRect(sx - ts * 0.4, sy - ts * 0.52, ts * 0.8 * Math.max(0, e.hp / e.maxHp), 4);
+    }
+  }
+  // player
+  {
+    const p = S.p;
+    const sx = (p.vx + p.bx + 0.5 - camX) * ts, sy = (p.vy + p.by + 0.5 - camY) * ts;
+    const g = ctx.createRadialGradient(sx, sy, 2, sx, sy, ts * 1.2);
+    g.addColorStop(0, `rgba(255,200,110,${0.35 * flick})`); g.addColorStop(1, 'rgba(255,200,110,0)');
+    ctx.fillStyle = g; ctx.fillRect(sx - ts * 1.2, sy - ts * 1.2, ts * 2.4, ts * 2.4);
+    const f = flashes.get(p);
+    const hurt = f && now - f < 180;
+    ctx.fillStyle = hurt ? '#ff7070' : '#e9dcc0';
+    ctx.beginPath(); ctx.arc(sx, sy + ts * 0.05, ts * 0.3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#4a3b5c';
+    ctx.beginPath(); ctx.moveTo(sx - ts * 0.34, sy - ts * 0.02); ctx.lineTo(sx, sy - ts * 0.45); ctx.lineTo(sx + ts * 0.34, sy - ts * 0.02); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#1b1622';
+    ctx.fillRect(sx - ts * 0.1, sy + ts * 0.05, ts * 0.05, ts * 0.07); ctx.fillRect(sx + ts * 0.06, sy + ts * 0.05, ts * 0.05, ts * 0.07);
+    // lantern
+    const lx = sx + ts * 0.3, ly = sy + ts * 0.18;
+    ctx.fillStyle = p.oil > 0 ? `rgba(255,210,100,${flick})` : '#555';
+    ctx.beginPath(); ctx.arc(lx, ly, ts * 0.1, 0, Math.PI * 2); ctx.fill();
+  }
+  // explosion
+  if (explosion) {
+    explosion.t += dt;
+    const a = 1 - explosion.t / 0.4;
+    if (a <= 0) explosion = null;
+    else {
+      const ex = (explosion.x + 0.5 - camX) * ts, ey = (explosion.y + 0.5 - camY) * ts;
+      ctx.fillStyle = `rgba(255,150,50,${a * 0.6})`;
+      ctx.beginPath(); ctx.arc(ex, ey, ts * 2.5 * (1 - a * 0.5), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // popups
+  ctx.font = `bold ${Math.round(ts * 0.42)}px sans-serif`; ctx.textAlign = 'center';
+  popups = popups.filter(pu => (pu.t += dt) < 0.8);
+  for (const pu of popups) {
+    const sx = (pu.x + 0.5 - camX) * ts, sy = (pu.y + 0.2 - camY) * ts - pu.t * ts * 0.8;
+    ctx.globalAlpha = Math.min(1, (0.8 - pu.t) * 3);
+    ctx.fillStyle = '#000'; ctx.fillText(pu.text, sx + 1, sy + 1);
+    ctx.fillStyle = pu.color; ctx.fillText(pu.text, sx, sy);
+    ctx.globalAlpha = 1;
+  }
+  // darkness vignette when out of oil
+  if (S.p.oil === 0) {
+    const g = ctx.createRadialGradient(cw / 2, ch / 2, ts, cw / 2, ch / 2, Math.max(cw, ch) * 0.6);
+    g.addColorStop(0, 'rgba(60,0,30,0)'); g.addColorStop(1, `rgba(60,0,30,${0.35 + Math.sin(now / 300) * 0.1})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
+  }
+}
+
+// ---------- HUD ----------
+const $ = id => document.getElementById(id);
+function updateHud() {
+  if (!S) return;
+  const p = S.p;
+  $('floor').textContent = `B${S.depth}F`;
+  $('lv').textContent = `Lv${p.lv}`;
+  $('stats').textContent = `攻${p.atk} 防${p.def}${p.poison ? ' ☠毒' : ''}`;
+  $('hpFill').style.width = `${(p.hp / p.maxHp) * 100}%`;
+  $('hpText').textContent = `${p.hp}/${p.maxHp}`;
+  $('oilFill').style.width = `${(p.oil / p.maxOil) * 100}%`;
+  $('oilText').textContent = `${p.oil}`;
+  $('potionN').textContent = p.potions; $('bombN').textContent = p.bombs;
+  $('potionBtn').disabled = p.potions <= 0; $('bombBtn').disabled = p.bombs <= 0;
+  const colors = { good: '#9be38f', bad: '#ff8a7a', warn: '#ffd36e' };
+  $('log').innerHTML = S.logs.slice(-3).map(l => `<div style="color:${colors[l.cls] || ''}">${l.msg}</div>`).join('');
+}
+
+// ---------- overlay ----------
+function showOverlay(title, html, buttons) {
+  $('ovTitle').textContent = title;
+  $('ovBody').innerHTML = html;
+  const box = $('ovButtons'); box.innerHTML = '';
+  for (const [label, fn, primary] of buttons) {
+    const b = document.createElement('button');
+    b.textContent = label; if (primary) b.className = 'primary';
+    b.addEventListener('click', () => { hideOverlay(); fn(); });
+    box.appendChild(b);
+  }
+  $('overlay').classList.add('show'); busy = true;
+}
+function hideOverlay() { $('overlay').classList.remove('show'); busy = false; }
+
+const HELP = `
+<p>ランタンの灯りを頼りに、地下${MAX_FLOOR}階の最深部に潜む「深淵の目」を倒そう。</p>
+<p>👆 <b>スワイプ</b>で移動（押したままで歩き続ける）<br>
+👆 <b>タップ</b>でその方向に1歩<br>
+敵に向かって進むと攻撃。階段に乗ると次の階へ。</p>
+<p>🪔 灯油は1歩ごとに減り、少なくなると見える範囲が狭まる。尽きると体力を削られる。</p>
+<div class="legend">
+<span>🧪 回復薬</span><span>💣 爆弾（周囲2マス）</span>
+<span>🪔 灯油 +60</span><span>📜 地図の巻物</span>
+<span>🗡️ 攻撃 +1</span><span>🛡️ 防御 +1</span>
+</div>`;
+
+function bestHtml() {
+  const b = getBest();
+  if (!b) return '';
+  return `<p class="center">自己ベスト: ${b.won ? `🏆 踏破（${b.turns}ターン）` : `B${b.depth}F`} / Lv${b.lv}</p>`;
+}
+
+function showTitle() {
+  const saved = loadSave();
+  const btns = [];
+  if (saved) btns.push([`続きから（B${saved.depth}F）`, () => { S = saved; computeFov(); updateHud(); }, true]);
+  btns.push(['はじめから', () => { newGame(); updateHud(); }, !saved]);
+  showOverlay('灯火の迷宮', HELP + bestHtml(), btns);
+}
+
+function showEnd() {
+  const p = S.p;
+  const html = S.won
+    ? `<p class="center">🏆 迷宮を踏破した！</p><p class="center">${S.turns}ターン / Lv${p.lv} / 撃破${S.kills}</p>`
+    : `<p class="center">B${S.depth}Fで${S.killer || '力尽き'}に倒れた……</p><p class="center">${S.turns}ターン / Lv${p.lv} / 撃破${S.kills}</p>`;
+  showOverlay(S.won ? '踏破！' : 'ゲームオーバー', html + bestHtml(), [['もう一度', () => { newGame(); updateHud(); }, true]]);
+}
+
+$('menuBtn').addEventListener('click', () => {
+  if (!S || S.over) return;
+  showOverlay('メニュー', HELP, [['続ける', () => {}, true], ['あきらめて最初から', () => { newGame(); updateHud(); }]]);
+});
+$('potionBtn').addEventListener('click', usePotion);
+$('bombBtn').addEventListener('click', useBomb);
+$('waitBtn').addEventListener('click', waitTurn);
+
+// ---------- input ----------
+let touch = null, repeatTimer = null;
+const SWIPE = 22;
+
+function anyEnemyVisible() { return S.enemies.some(e => visible(e.x, e.y)); }
+function stopRepeat() { clearInterval(repeatTimer); repeatTimer = null; }
+function startDir(dir) {
+  stopRepeat();
+  touch.dir = dir;
+  const seenBefore = anyEnemyVisible();
+  if (!playerAct(dir[0], dir[1])) return;
+  if (seenBefore) return; // 敵が見えているときは連続移動しない
+  repeatTimer = setInterval(() => {
+    if (!touch || touch.dir !== dir || anyEnemyVisible() || S.over || busy || tile(S.p.x, S.p.y) === STAIRS) { stopRepeat(); return; }
+    const before = S.depth;
+    if (!playerAct(dir[0], dir[1]) || S.depth !== before) stopRepeat();
+  }, 140);
+}
+function dirOf(dx, dy) {
+  return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? DIRS[1] : DIRS[3]) : (dy > 0 ? DIRS[2] : DIRS[0]);
+}
+
+cv.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const t = e.changedTouches[0];
+  touch = { ax: t.clientX, ay: t.clientY, sx: t.clientX, sy: t.clientY, dir: null, moved: false };
+}, { passive: false });
+cv.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (!touch) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - touch.ax, dy = t.clientY - touch.ay;
+  if (Math.hypot(dx, dy) < SWIPE) return;
+  const d = dirOf(dx, dy);
+  touch.moved = true;
+  touch.ax = t.clientX; touch.ay = t.clientY;
+  if (d !== touch.dir) startDir(d);
+}, { passive: false });
+cv.addEventListener('touchend', e => {
+  e.preventDefault();
+  if (!touch) return;
+  const t = e.changedTouches[0];
+  if (!touch.moved) {
+    const dx = t.clientX - touch.sx, dy = t.clientY - touch.sy;
+    if (Math.hypot(dx, dy) >= SWIPE) playerAct(...dirOf(dx, dy));
+    else tapAt(t.clientX, t.clientY);
+  }
+  stopRepeat(); touch = null;
+}, { passive: false });
+cv.addEventListener('touchcancel', () => { stopRepeat(); touch = null; });
+
+function tapAt(cx, cy) {
+  if (!S) return;
+  const r = cv.getBoundingClientRect();
+  const px = r.width / 2, py = r.height / 2;
+  const dx = cx - r.left - px, dy = cy - r.top - py;
+  if (Math.abs(dx) < ts * 0.5 && Math.abs(dy) < ts * 0.5) return; // 自分をタップ: 何もしない
+  playerAct(...dirOf(dx, dy));
+}
+cv.addEventListener('mousedown', e => tapAt(e.clientX, e.clientY));
+
+window.addEventListener('keydown', e => {
+  const map = { ArrowUp: 0, w: 0, k: 0, ArrowRight: 1, d: 1, l: 1, ArrowDown: 2, s: 2, j: 2, ArrowLeft: 3, a: 3, h: 3 };
+  if (e.key in map) { e.preventDefault(); playerAct(...DIRS[map[e.key]]); }
+  else if (e.key === ' ' || e.key === '.') { e.preventDefault(); waitTurn(); }
+  else if (e.key === '1') usePotion();
+  else if (e.key === '2') useBomb();
+});
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('dblclick', e => e.preventDefault());
+
+// ---------- boot ----------
+resize();
+requestAnimationFrame(frame);
+showTitle();
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
