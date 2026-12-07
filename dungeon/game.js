@@ -51,6 +51,8 @@ const ITEMS = {
   scroll: { ch: '📜', name: '地図の巻物' },
   bomb:   { ch: '💣', name: '爆弾' },
   star:   { ch: '⭐', name: '投げ星' },
+  gold:   { ch: '💰', name: '金貨袋' },
+  key:    { ch: '🔑', name: '宝箱の鍵' },
 };
 
 // 装備品（武器・防具・装飾品 各1つ）。min: 出始める階
@@ -88,7 +90,7 @@ function equipDesc(id) {
 // 特殊ルールの階
 const RULES = {
   dark:     { name: '暗闇の階',   ch: '🌑', desc: '灯りの届く範囲が1.5マス狭い' },
-  treasure: { name: '宝物庫の階', ch: '💰', desc: '敵が5体多いが、アイテムが3つ多く装備品も必ずある' },
+  treasure: { name: '宝物庫の階', ch: '👑', desc: '敵が5体多いが、アイテムが3つ多く装備品も必ずある' },
   swarm:    { name: '群れの階',   ch: '🐾', desc: '敵が湧く間隔が半分（10ターンごと）' },
   calm:     { name: '静寂の階',   ch: '🌙', desc: '敵の眠りが深く、すぐ隣に来るまで起きない' },
 };
@@ -101,6 +103,17 @@ const TRAPS = {
   alarm: { name: '警報の罠',   ch: '🔔', desc: 'この階の敵がすべて目を覚まし、さらに2体湧く' },
   pit:   { name: '落とし穴',   ch: '🕳️', desc: '3ダメージを受けて下の階に落ちる' },
 };
+
+// 階に置かれる「ぶつかると何かが起きるもの」（通り抜けられない）
+const NPCS = {
+  merchant: { name: '旅の商人',       ch: '🧙', desc: '金貨で道具や装備を売ってくれる（B3F・B7F・B11F…にいる）' },
+  chest:    { name: '宝箱',           ch: '🧰', desc: '鍵（🔑）を1つ使って開ける。装備品や金貨が入っている' },
+  altar:    { name: '呪いの祭壇',     ch: '⛩️', desc: '体力か灯りを捧げると、力か守りを得られる（1回だけ）' },
+  spring:   { name: '灯りの泉',       ch: '⛲', desc: '飲むとHPが全回復し、灯油が80増える（1回だけ）' },
+  shrine:   { name: '賭けの祠',       ch: '🎲', desc: '20G払って運試し。良いことも悪いことも起きる（1回だけ）' },
+  cage:     { name: '檻に囚われた獣', ch: '🐕', desc: '檻を開けると仲間になり、一緒に戦ってくれる' },
+};
+const isMerchantFloor = d => d % 4 === 3;
 
 const CLASSES = {
   warrior: { name: '剣士', ch: '⚔️', desc: '体力と攻撃が高く、正面から戦える。', hp: 26, atk: 4, def: 1, oil: 110, potions: 2, bombs: 0 },
@@ -135,6 +148,12 @@ const ACHS = [
   { id: 'skills5',       name: '技の探求者',     desc: '1回の冒険で技を5つ覚える' },
 ];
 const ACH_REWARD = 10;
+ACHS.push(
+  { id: 'shopper', name: 'お得意さま',   desc: '商人から買い物をする' },
+  { id: 'chest',   name: '宝探し',       desc: '宝箱を開ける' },
+  { id: 'pet',     name: '旅の仲間',     desc: '仲間を連れて歩く' },
+  { id: 'rich',    name: '小金持ち',     desc: '金貨を200G持つ' },
+);
 ACHS.push(
   { id: 'midboss', name: '番人を討つ',   desc: '5階ごとの中ボスを倒す' },
   { id: 'deep15',  name: '深淵の先へ',   desc: 'B15Fに到達する' },
@@ -373,13 +392,14 @@ function newFloor(depth) {
   }
   const loot = ['oil'];
   if (depth % 2 === 1) loot.push('potion');
-  const pool = ['potion', 'potion', 'oil', 'sword', 'shield', 'scroll', 'bomb', 'bomb', 'star', 'star'];
+  const pool = ['potion', 'potion', 'oil', 'sword', 'shield', 'scroll', 'bomb', 'bomb', 'star', 'star', 'gold', 'gold', 'gold'];
   const extra = ri(2, 3);
   for (let i = 0; i < extra + (S.rule === 'treasure' ? 3 : 0); i++) loot.push(pick(pool));
   if (S.rule === 'treasure' || rnd() < 0.4) loot.push('equip');
   for (const kind of loot) {
     const p = freeIn(pick(rooms)); if (!p) continue;
-    S.items.push(kind === 'equip' ? { kind, eq: randomEquip(depth), x: p[0], y: p[1] } : { kind, x: p[0], y: p[1] });
+    S.items.push(kind === 'equip' ? { kind, eq: randomEquip(depth), x: p[0], y: p[1] }
+      : kind === 'gold' ? { kind, amt: ri(8, 16) + depth * 2, x: p[0], y: p[1] } : { kind, x: p[0], y: p[1] });
   }
   if (secret) {
     const r = secret.room;
@@ -387,12 +407,35 @@ function newFloor(depth) {
     S.items.push({ kind: pick(['potion', 'oil', 'bomb']), x: r.x, y: r.y + 2 });
     S.items.push({ kind: pick(['sword', 'shield', 'potion']), x: r.x + 2, y: r.y });
   }
+  // 商人・宝箱・イベント
+  S.npcs = [];
+  const placeNpc = (kind, extra) => { const q = freeIn(pick(others)); if (q) S.npcs.push(Object.assign({ kind, x: q[0], y: q[1] }, extra)); return q; };
+  if (!isGuardFloor(depth)) {
+    if (isMerchantFloor(depth)) placeNpc('merchant', { stock: makeStock(depth) });
+    if (rnd() < 0.5) {
+      placeNpc('chest');
+      if (rnd() < 0.7) { const q = freeIn(pick(rooms)); if (q) S.items.push({ kind: 'key', x: q[0], y: q[1] }); }
+    }
+    if (depth >= 2 && rnd() < 0.4) {
+      const evs = ['altar', 'spring', 'shrine'];
+      if (!S.pet) evs.push('cage', 'cage');
+      placeNpc(pick(evs));
+    }
+  }
   // 罠
   const nTraps = Math.min(6, 1 + Math.floor(depth / 3));
   const tk = Object.keys(TRAPS).filter(k => k !== 'pit' || !isGuardFloor(depth));
   for (let i = 0; i < nTraps; i++) {
     const p = freeIn(pick(others)); if (!p || S.items.some(it => it.x === p[0] && it.y === p[1])) continue;
     S.traps.push({ kind: pick(tk), x: p[0], y: p[1], found: false });
+  }
+  // 仲間は一緒に降りてくる
+  if (S.pet) {
+    const spot = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1]].map(([dx, dy]) => [S.p.x + dx, S.p.y + dy]).find(([x, y]) => tile(x, y) === FLOOR && !blockedAt(x, y));
+    if (spot) { S.pet.x = spot[0]; S.pet.y = spot[1]; S.pet.vx = spot[0]; S.pet.vy = spot[1]; }
+    else { S.pet.x = S.p.x; S.pet.y = S.p.y; }
+    petScale();
+    S.pet.hp = Math.min(S.pet.maxHp, S.pet.hp + 10);
   }
   computeFov();
   if (depth >= 5) unlock('b5');
@@ -533,6 +576,10 @@ const visible = (x, y) => inB(x, y) && vis[idx(x, y)] > 0;
 
 // ---------- turn logic ----------
 const enemyAt = (x, y) => S.enemies.find(e => e.x === x && e.y === y);
+const npcAt = (x, y) => (S.npcs || []).find(n => n.x === x && n.y === y);
+const petAt = (x, y) => S.pet && S.pet.x === x && S.pet.y === y;
+// 敵が入れないマス（敵・置き物・仲間がいる）
+const blockedAt = (x, y) => !!(enemyAt(x, y) || npcAt(x, y) || petAt(x, y));
 
 function eqStat(k) {
   let v = 0;
@@ -560,9 +607,12 @@ function playerAct(dx, dy) {
   const p = S.p, tx = p.x + dx, ty = p.y + dy;
   const e = enemyAt(tx, ty);
   S.lastDir = [dx, dy];
+  const npc = !e && npcAt(tx, ty);
+  if (npc) { interact(npc); save(); updateHud(); return true; }
   if (e) {
     playerHit(e, 1, true); bump(p, dx, dy);
   } else if (walkable(tx, ty)) {
+    if (petAt(tx, ty)) { S.pet.x = p.x; S.pet.y = p.y; } // 仲間とは入れ替わる
     p.x = tx; p.y = ty;
     stepOn(tx, ty);
   } else if (S.secret && S.secret.found && !S.secret.opened && S.secret.door[0] === tx && S.secret.door[1] === ty) {
@@ -595,6 +645,154 @@ function stepOn(x, y) {
       log('けたたましい音が迷宮に響く！', 'bad'); break;
     case 'pit': hurtPlayer(3, tr.name); S.fall = true; break;
   }
+}
+
+// ---------- 金貨・商人・宝箱・イベント・仲間 ----------
+function addGold(n, x, y) {
+  const p = S.p;
+  p.gold = (p.gold || 0) + n;
+  popup(x ?? p.x, y ?? p.y, `+${n}G`, '#ffd700');
+  log(`金貨を${n}G手に入れた。（所持 ${p.gold}G）`);
+  if (p.gold >= 200) unlock('rich');
+}
+
+function makeStock(depth) {
+  const eq = randomEquip(depth + 2);
+  return [
+    { kind: 'potion', price: 30 }, { kind: 'oil', price: 25 }, { kind: 'bomb', price: 30 },
+    { kind: 'star', price: 20 }, { kind: 'key', price: 35 },
+    { kind: 'equip', eq, price: 60 + EQUIPS[eq].min * 8, once: true },
+  ];
+}
+function stockLabel(it) {
+  if (it.kind === 'equip') return `${EQUIPS[it.eq].ch} ${EQUIPS[it.eq].name}（${equipDesc(it.eq)}）`;
+  if (it.kind === 'star') return '⭐ 投げ星×3';
+  if (it.kind === 'oil') return '🪔 灯油';
+  return `${ITEMS[it.kind].ch} ${ITEMS[it.kind].name}`;
+}
+function buy(npc, i) {
+  const p = S.p, it = npc.stock[i];
+  if (!it || it.sold || (p.gold || 0) < it.price) return;
+  p.gold -= it.price;
+  if (it.once) it.sold = true;
+  switch (it.kind) {
+    case 'potion': p.potions++; break;
+    case 'oil': p.oils = (p.oils || 0) + 1; break;
+    case 'bomb': p.bombs++; break;
+    case 'star': p.stars = (p.stars || 0) + 3; break;
+    case 'key': p.keys = (p.keys || 0) + 1; break;
+    case 'equip': S.items.push({ kind: 'equip', eq: it.eq, x: p.x, y: p.y }); offerEquip(S.items[S.items.length - 1]); break;
+  }
+  log(`${stockLabel(it)}を買った。（残り ${p.gold}G）`, 'good'); sfx('pick');
+  unlock('shopper');
+}
+function showShop(npc) {
+  const p = S.p;
+  const body = `<p>「いらっしゃい。灯りの足しになるものはどうだい？」</p><p class="center">所持金 <b>${p.gold || 0}G</b></p>`;
+  const btns = npc.stock.map((it, i) => [`${stockLabel(it)}　${it.sold ? '売り切れ' : it.price + 'G'}`, () => {
+    buy(npc, i); save(); updateHud();
+    if (S.offerEquip) showEquipOffer(); else showShop(npc);
+  }, false, it.sold || (p.gold || 0) < it.price]);
+  btns.push(['店を出る', () => { save(); updateHud(); }, true]);
+  showOverlay('旅の商人', body, btns);
+}
+
+function interact(n) {
+  const p = S.p, d = NPCS[n.kind];
+  const done = () => { S.npcs.splice(S.npcs.indexOf(n), 1); save(); updateHud(); };
+  switch (n.kind) {
+    case 'merchant': showShop(n); break;
+    case 'chest':
+      if (!(p.keys > 0)) { log('宝箱には鍵がかかっている。🔑が必要だ。'); return; }
+      p.keys--; S.npcs.splice(S.npcs.indexOf(n), 1); unlock('chest'); sfx('level');
+      if (rnd() < 0.6) {
+        S.items.push({ kind: 'equip', eq: randomEquip(S.depth + 3), x: n.x, y: n.y });
+        log('宝箱を開けた！ 装備品が入っていた。', 'good');
+      } else {
+        addGold(30 + S.depth * 5, n.x, n.y); p.potions++;
+        log('宝箱を開けた！ 金貨と回復薬が入っていた。', 'good');
+      }
+      break;
+    case 'altar':
+      showOverlay(d.name, '<p>黒い祭壇が囁く。「捧げよ、さすれば与えよう」</p>', [
+        ['血を捧げる（最大HP-6 → 攻撃+2）', () => { p.maxHp = Math.max(5, p.maxHp - 6); p.hp = Math.min(p.hp, p.maxHp); p.atk += 2; log('体が冷えるが、腕に力がみなぎる。攻撃+2', 'good'); done(); }, false, p.maxHp <= 10],
+        ['灯りを捧げる（灯油の最大量-20・灯油-40 → 防御+2）', () => { p.maxOil = Math.max(60, p.maxOil - 20); p.oil = Math.max(0, Math.min(p.maxOil, p.oil - 40)); p.def += 2; log('灯りが細くなるが、体が硬くなった。防御+2', 'good'); done(); }],
+        ['立ち去る', () => {}, true],
+      ]);
+      break;
+    case 'spring':
+      p.hp = p.maxHp; p.oil = Math.min(p.maxOil, p.oil + 80); p.poison = 0; p.conf = 0;
+      log('泉の水を飲んだ。体も灯りもよみがえる！', 'good'); sfx('level');
+      done(); break;
+    case 'shrine':
+      if ((p.gold || 0) < 20) { log('賭けの祠：「20Gを置いていけ」……金貨が足りない。'); return; }
+      p.gold -= 20;
+      {
+        const r = rnd();
+        if (r < 0.2) { p.atk++; log('祠が光った！ 攻撃+1', 'good'); }
+        else if (r < 0.35) { p.def++; log('祠が光った！ 防御+1', 'good'); }
+        else if (r < 0.5) { S.items.push({ kind: 'equip', eq: randomEquip(S.depth + 4), x: n.x, y: n.y }); log('祠から装備品が転がり出た！', 'good'); }
+        else if (r < 0.6) { addGold(60, n.x, n.y); log('大当たり！', 'good'); }
+        else if (r < 0.75) { p.poison = 6; log('祠から毒の煙が噴き出した！', 'bad'); }
+        else if (r < 0.88) { spawnNear(2); log('祠の奥から何かが這い出してきた！', 'bad'); }
+        else { p.oil = Math.max(0, p.oil - 30); log('祠に灯油を吸い取られた！', 'bad'); }
+      }
+      done(); break;
+    case 'cage':
+      if (S.pet) { log('もう仲間がいる。'); return; }
+      S.pet = { kind: 'dog', name: '灯り犬', ch: '🐕', x: n.x, y: n.y, vx: n.x, vy: n.y, hp: 1, maxHp: 1, atk: 1 };
+      petScale(); S.pet.hp = S.pet.maxHp;
+      log('檻を開けた。灯り犬が仲間になった！', 'good'); sfx('level'); unlock('pet');
+      S.npcs.splice(S.npcs.indexOf(n), 1);
+      break;
+  }
+}
+
+function spawnNear(n) {
+  const p = S.p, kinds = kindsFor(S.depth);
+  for (let i = 0; i < n; i++) {
+    const spot = [[2, 0], [-2, 0], [0, 2], [0, -2], [1, 1], [-1, 1], [1, -1], [-1, -1]].map(([dx, dy]) => [p.x + dx, p.y + dy]).find(([x, y]) => tile(x, y) === FLOOR && !blockedAt(x, y));
+    if (!spot) return;
+    const e = makeMonster(pick(kinds), spot[0], spot[1], S.depth); e.awake = true; S.enemies.push(e);
+  }
+}
+
+function petScale() {
+  const pt = S.pet; if (!pt) return;
+  const hpMax = 20 + S.depth * 3;
+  pt.hp += Math.max(0, hpMax - pt.maxHp); pt.maxHp = hpMax;
+  pt.atk = 3 + Math.floor(S.depth / 2);
+}
+// 仲間の行動: 隣の敵を攻撃。いなければプレイヤーの近くへついていく
+function petAct() {
+  const pt = S.pet, p = S.p;
+  if (!pt) return;
+  if (S.turns % 4 === 0 && pt.hp < pt.maxHp) pt.hp++;
+  const foe = S.enemies.find(e => Math.abs(e.x - pt.x) + Math.abs(e.y - pt.y) === 1);
+  if (foe) {
+    const d = Math.max(1, pt.atk - foe.def + ri(-1, 1));
+    foe.hp -= d; foe.awake = true; popup(foe.x, foe.y, `-${d}`, '#9be38f'); flash(foe);
+    pt.bx = Math.sign(foe.x - pt.x) * 0.35; pt.by = Math.sign(foe.y - pt.y) * 0.35;
+    if (foe.hp <= 0) { log(`${pt.name}が${MONSTERS[foe.kind].name}を倒した！`, 'good'); killEnemy(foe); }
+    return;
+  }
+  if (Math.abs(pt.x - p.x) + Math.abs(pt.y - p.y) <= 2) return;
+  const dist = bfs(S.map, p.x, p.y);
+  let best = null, bd = dist[idx(pt.x, pt.y)];
+  if (bd < 0) { pt.x = p.x; pt.y = p.y; return; }
+  for (const [dx, dy] of DIRS) {
+    const nx = pt.x + dx, ny = pt.y + dy;
+    if (!walkable(nx, ny) || blockedAt(nx, ny) || (nx === p.x && ny === p.y)) continue;
+    const v = dist[idx(nx, ny)];
+    if (v >= 0 && v < bd) { bd = v; best = [nx, ny]; }
+  }
+  if (best) { pt.x = best[0]; pt.y = best[1]; }
+}
+function hurtPet(e) {
+  const pt = S.pet, m = MONSTERS[e.kind];
+  const d = Math.max(1, e.atk - 1 + ri(-1, 1));
+  pt.hp -= d; popup(pt.x, pt.y, `-${d}`, '#ff6b6b'); flash(pt);
+  if (pt.hp <= 0) { log(`${pt.name}は${m.name}に倒された……`, 'bad'); S.pet = null; }
 }
 
 function playerHit(e, mult, canCrit) {
@@ -636,6 +834,7 @@ function killEnemy(e) {
   const vamp = (hasSkill('vampire') ? 3 : 0) + eqStat('vamp');
   if (vamp) { const h = Math.min(vamp, S.p.maxHp - S.p.hp); if (h > 0) { S.p.hp += h; popup(S.p.x, S.p.y, `+${h}`, '#8fe388'); } }
   log(`${m.name}を倒した。(+${m.xp}経験)`); sfx('kill');
+  if (rnd() < 0.35) addGold(ri(2, 5) + Math.floor(S.depth / 2), e.x, e.y);
   gainXp(m.xp);
 }
 
@@ -666,6 +865,8 @@ function pickUp(it) {
   switch (it.kind) {
     case 'potion': p.potions++; log('回復薬を拾った。'); break;
     case 'bomb': p.bombs++; log('爆弾を拾った。'); break;
+    case 'gold': addGold(it.amt || 10); break;
+    case 'key': p.keys = (p.keys || 0) + 1; log('宝箱の鍵を拾った。'); break;
     case 'star': p.stars = (p.stars || 0) + 3; log('投げ星を3つ拾った。🎯ボタンで近くの敵に投げられる。'); break;
     case 'oil': p.oils = (p.oils || 0) + 1; log('灯油を拾った。🪔ボタンで好きなときに注ぎ足せる。', 'good'); break;
     case 'sword': p.atk++; log('剣のかけらで武器を鍛えた。攻撃+1', 'good'); break;
@@ -761,6 +962,7 @@ function endTurn() {
   computeFov();
   if (!isBossFloor(S.depth) && S.turns % (S.rule === 'swarm' ? 10 : 20) === 0) spawnWanderer();
   enemiesAct();
+  if (!S.over) petAct();
   computeFov();
   afterTurn();
 }
@@ -780,7 +982,7 @@ function spawnWanderer() {
   const sr = S.secret && !S.secret.opened ? S.secret.room : null;
   for (let t = 0; t < 40; t++) {
     const x = ri(1, W - 2), y = ri(1, H - 2);
-    if (S.map[idx(x, y)] !== FLOOR || visible(x, y) || enemyAt(x, y)) continue;
+    if (S.map[idx(x, y)] !== FLOOR || visible(x, y) || blockedAt(x, y)) continue;
     if (sr && x >= sr.x && x < sr.x + sr.w && y >= sr.y && y < sr.y + sr.h) continue;
     if (Math.abs(x - S.p.x) + Math.abs(y - S.p.y) < 8) continue;
     S.enemies.push(makeMonster(pick(kinds), x, y, S.depth));
@@ -923,7 +1125,7 @@ function enemiesAct() {
       e.cool = (e.cool || 0) + 1;
       if (e.cool >= 5 && S.enemies.filter(x => x.awake).length < 10) {
         e.cool = 0;
-        const spots = DIRS.map(([dx, dy]) => [e.x + dx, e.y + dy]).filter(([x, y]) => walkable(x, y) && !enemyAt(x, y) && !(x === p.x && y === p.y));
+        const spots = DIRS.map(([dx, dy]) => [e.x + dx, e.y + dy]).filter(([x, y]) => walkable(x, y) && !blockedAt(x, y) && !(x === p.x && y === p.y));
         if (spots.length) {
           const [sx, sy] = pick(spots);
           const minion = makeMonster(pick(S.depth > 10 ? ['ghost', 'skel', 'shade'] : ['bat', 'ghost', 'skel']), sx, sy, S.depth);
@@ -934,12 +1136,13 @@ function enemiesAct() {
       }
     }
     if (md === 1) { enemyAttack(e); continue; }
+    if (S.pet && Math.abs(e.x - S.pet.x) + Math.abs(e.y - S.pet.y) === 1 && rnd() < 0.6) { hurtPet(e); continue; }
     if (m.ranged && md <= m.ranged && visible(e.x, e.y) && los(e.x, e.y, p.x, p.y) && rnd() < 0.6) { enemyAttack(e, true); continue; }
     if (m.erratic && rnd() < 0.4) { wander(e); continue; }
     let best = null, bd = 1e9;
     for (const [dx, dy] of DIRS) {
       const nx = e.x + dx, ny = e.y + dy;
-      if (!inB(nx, ny) || enemyAt(nx, ny) || (nx === p.x && ny === p.y)) continue;
+      if (!inB(nx, ny) || blockedAt(nx, ny) || (nx === p.x && ny === p.y)) continue;
       let d;
       if (m.phase) d = Math.abs(nx - p.x) + Math.abs(ny - p.y);
       else { if (!walkable(nx, ny)) continue; d = dist[idx(nx, ny)]; if (d < 0) continue; }
@@ -953,7 +1156,7 @@ function enemiesAct() {
 function wander(e) {
   const [dx, dy] = pick(DIRS);
   const nx = e.x + dx, ny = e.y + dy;
-  if (walkable(nx, ny) && !enemyAt(nx, ny) && !(nx === S.p.x && ny === S.p.y)) { e.x = nx; e.y = ny; }
+  if (walkable(nx, ny) && !blockedAt(nx, ny) && !(nx === S.p.x && ny === S.p.y)) { e.x = nx; e.y = ny; }
 }
 
 let shots = []; // 飛んでいく矢・投げ星・火の玉の演出
@@ -1080,7 +1283,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   if (!S) { ctx.fillStyle = '#0b0a10'; ctx.fillRect(0, 0, cv.width, cv.height); return; }
   const k = 1 - Math.pow(0.0001, dt * 1.2);
-  const ents = [S.p, ...S.enemies];
+  const ents = [S.p, ...S.enemies, ...(S.pet ? [S.pet] : [])];
   for (const e of ents) {
     if (e.vx === undefined) { e.vx = e.x; e.vy = e.y; }
     e.vx += (e.x - e.vx) * Math.min(1, k * 12); e.vy += (e.y - e.vy) * Math.min(1, k * 12);
@@ -1165,6 +1368,19 @@ function frame(now) {
       ctx.fillStyle = '#e05050'; ctx.fillRect(sx - ts * 0.4, sy - ts * 0.52, ts * 0.8 * Math.max(0, e.hp / e.maxHp), 4);
     }
   }
+  for (const n of S.npcs || []) {
+    if (!visible(n.x, n.y)) continue;
+    drawEmoji(NPCS[n.kind].ch, (n.x + 0.5 - camX) * ts, (n.y + 0.5 - camY) * ts, ts * 0.72);
+  }
+  if (S.pet && visible(S.pet.x, S.pet.y)) {
+    const pt = S.pet, sx = (pt.vx + (pt.bx || 0) + 0.5 - camX) * ts, sy = (pt.vy + (pt.by || 0) + 0.5 - camY) * ts;
+    const f = flashes.get(pt);
+    ctx.globalAlpha = f && now - f < 150 ? 0.4 : 1;
+    drawEmoji(pt.ch, sx, sy, ts * 0.7);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#000a'; ctx.fillRect(sx - ts * 0.4, sy - ts * 0.52, ts * 0.8, 4);
+    ctx.fillStyle = '#5fd35f'; ctx.fillRect(sx - ts * 0.4, sy - ts * 0.52, ts * 0.8 * Math.max(0, pt.hp / pt.maxHp), 4);
+  }
   // player
   {
     const p = S.p;
@@ -1228,6 +1444,7 @@ function updateHud() {
   const p = S.p;
   $('floor').textContent = `B${S.depth}F${S.rule ? ' ' + RULES[S.rule].ch : ''}${S.mode === 'daily' ? ' 📅' : ''}${S.won ? ' 🏆' : ''}`;
   $('lv').textContent = `${cls().ch}Lv${p.lv}`;
+  $('gold').textContent = `💰${p.gold || 0}${p.keys ? ` 🔑${p.keys}` : ''}${S.pet ? ` ${S.pet.ch}${S.pet.hp}` : ''}`;
   $('stats').textContent = `攻${pAtk()} 防${pDef()}${p.poison ? ' ☠毒' : ''}${p.para ? ' ⚡麻痺' : ''}${p.conf ? ' 💫混乱' : ''}${p.sleep ? ' 💤睡眠' : ''}`;
   $('hpFill').style.width = `${(p.hp / p.maxHp) * 100}%`;
   $('hpText').textContent = `${p.hp}/${p.maxHp}`;
@@ -1348,6 +1565,15 @@ function showRules(back) {
 <h3>装備品</h3>
 <p>武器・防具・装飾品を1つずつ装備できる（青く光るアイテム）。空きがあれば自動で装備し、すでに装備していれば持ち替えるか選べる。置いていった装備は床に残る。</p>
 <p><b>武器</b></p><ul>${eqs('weapon')}</ul><p><b>防具</b></p><ul>${eqs('armor')}</ul><p><b>装飾品</b></p><ul>${eqs('charm')}</ul>
+<h3>金貨と商人</h3>
+<ul><li>💰 金貨は床の金貨袋や、敵を倒したとき（35%）に手に入る。冒険が終わると消える</li>
+<li>🧙 旅の商人はB3F・B7F・B11F…（4階ごと）にいる。ぶつかると店が開く（ターンは進まない）</li>
+<li>品物：回復薬30G・灯油25G・爆弾30G・投げ星×3 20G・鍵35G・その階限りの装備品1つ</li></ul>
+<h3>宝箱・イベント・仲間</h3>
+<ul>${Object.values(NPCS).filter(n => n.ch !== '🧙').map(n => `<li>${n.ch} ${n.name}：${n.desc}</li>`).join('')}
+<li>🔑 鍵は宝箱のある階に落ちていることが多い。商人からも買える</li>
+<li>🐕 仲間は自分についてきて、隣の敵を自動で攻撃する。敵に狙われることもあり、HPが0になるといなくなる。階を降りるとHPが10回復し、深い階ほど強くなる。仲間のいるマスへ進むと入れ替わる</li>
+<li>賭けの祠の結果：攻撃+1・防御+1・装備品・60G（当たり）／毒・敵が2体出る・灯油-30（はずれ）</li></ul>
 <h3>罠と隠し部屋</h3>
 <ul><li>罠は見えないが、灯りで<b>2.5マス以内</b>を照らすと見つかる。<b>見つけた罠は踏んでも作動しない</b></li>
 ${Object.values(TRAPS).map(t => `<li>${t.ch} ${t.name}：${t.desc}</li>`).join('')}
@@ -1483,10 +1709,11 @@ $('menuBtn').addEventListener('click', () => {
   if (!S || S.over) return;
   const learned = (S.p.skills || []).map(k => `<p><b>${SKILLS[k].ch} ${SKILLS[k].name}</b>（${SKILLS[k].type === 'active' ? '使う技' : '常に効く'}）<br>${SKILLS[k].desc}</p>`).join('');
   const eqHtml = ['weapon', 'armor', 'charm'].map(sl => { const id = S.p.eq[sl]; return `<p><b>${SLOT_NAME[sl]}</b>：${id ? `${EQUIPS[id].ch} ${EQUIPS[id].name}（${equipDesc(id)}）` : 'なし'}</p>`; }).join('');
+  const petHtml = S.pet ? `<p>${S.pet.ch} <b>${S.pet.name}</b>（HP${S.pet.hp}/${S.pet.maxHp} 攻${S.pet.atk}）</p>` : '';
   const rule = S.rule ? `<p>${RULES[S.rule].ch} <b>${RULES[S.rule].name}</b>：${RULES[S.rule].desc}</p>` : '';
   const btns = [['続ける', () => {}, true], ['🗺️ 地図を見る', showMap], ['📘 ルール解説', () => showRules(() => {})]];
   if (S.won) btns.push(['🏆 帰還して冒険を終える', returnHome]);
-  showOverlay('メニュー', `<p class="center">B${S.depth}F / ${cls().ch}${cls().name} Lv${S.p.lv}</p>${rule}<h3>装備</h3>${eqHtml}` + (learned ? `<h3>覚えた技</h3>${learned}` : ''), btns.concat([['💾 中断してタイトルへ', () => { save(); S = null; showTitle(); }], ['あきらめてタイトルへ', () => { S.over = true; save(); S = null; showTitle(); }]]));
+  showOverlay('メニュー', `<p class="center">B${S.depth}F / ${cls().ch}${cls().name} Lv${S.p.lv}</p>${rule}<h3>装備</h3>${eqHtml}<p>💰 ${S.p.gold || 0}G　🔑 ${S.p.keys || 0}</p>${petHtml}` + (learned ? `<h3>覚えた技</h3>${learned}` : ''), btns.concat([['💾 中断してタイトルへ', () => { save(); S = null; showTitle(); }], ['あきらめてタイトルへ', () => { S.over = true; save(); S = null; showTitle(); }]]));
 });
 // 探索済みの地図（メニューから）
 function showMap() {
