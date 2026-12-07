@@ -14,7 +14,7 @@ html, body {
 #hud .row { display: flex; align-items: center; gap: 12px; font-size: 15px; margin-bottom: 4px; }
 #floor { font-weight: bold; color: #ffcf6e; font-size: 18px; }
 #stats { color: #bfb6a6; }
-#menuBtn { margin-left: auto; background: none; border: none; color: #bfb6a6; font-size: 20px; padding: 0 4px; }
+#menuBtn { margin: -6px -6px -6px auto; min-width: 40px; min-height: 36px; background: none; border: none; color: #bfb6a6; font-size: 20px; padding: 0 4px; }
 .bar { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 12px; }
 .bar .label { width: 1.6em; color: #bfb6a6; }
 .track { flex: 1; height: 9px; background: #2a2433; border-radius: 5px; overflow: hidden; }

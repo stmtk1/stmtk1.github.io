@@ -5,32 +5,62 @@
 - 遊ぶ: https://stmtk1.github.io/ （`dungeon/` へ転送されます）
 - ソース: `dungeon/`（HTML・CSS・JavaScript のみ。ビルド不要）
 
-## テストの実行（手元で）
+## 準備
 
-Node.js 18 以上があれば、追加のインストールなしで実行できます。
-
-```sh
-node tests/dungeon.test.js
-```
-
-名前の一部を渡すと、そのテストだけを実行します。
+Node.js 22 以上と pnpm を使います（ほかのリポジトリと同じ構成です）。
 
 ```sh
-node tests/dungeon.test.js 装備
+pnpm install
+pnpm exec playwright install chromium   # E2E テスト用のブラウザ（初回だけ）
 ```
 
-- `tests/harness.js` … ブラウザなしで `dungeon/game.js` を読み込むための偽の DOM・Canvas・localStorage
-- `tests/dungeon.test.js` … テスト本体（迷宮の生成、保存と再開、戦闘、技、灯り、装備、罠、ボス、状態異常、遠距離攻撃、記録、自動操作での通しプレイ など）
+## テストの実行（手元で。CI はありません）
 
-すべて通ると最後に `N passed, 0 failed` と表示され、失敗があると終了コードが 1 になります。
+```sh
+pnpm test            # ユニットテスト → E2E テストの順にすべて実行
+pnpm test:unit       # ユニットテストだけ（ブラウザ不要・数秒で終わる）
+pnpm test:e2e        # スマホ画面サイズの E2E テスト（Playwright）
+pnpm test:e2e:ui     # Playwright の UI モードで E2E を確認しながら実行
+pnpm typecheck       # テストコードの型チェック
+```
+
+一部だけ実行したいときは、テスト名で絞り込めます。
+
+```sh
+node --experimental-strip-types --test --test-name-pattern="装備" tests/unit/*.test.ts
+pnpm test:e2e -g "商人"
+```
+
+### ユニットテスト（`tests/unit/`、node:test + TypeScript）
+
+- `support.ts` … ブラウザなしで `dungeon/game.js` を読み込むための偽の DOM・Canvas・localStorage と、`start()`・`floorAt()` などのヘルパー
+- `game.test.ts` … 起動・迷宮の生成・保存と再開
+- `combat.test.ts` … 戦闘・成長・技・灯り・状態異常・遠距離攻撃
+- `equipment.test.ts` … 装備と、その強化・呪い
+- `floors.test.ts` … 罠・隠し部屋・番人・ボス・深層
+- `shop-events.test.ts` … 金貨・商人・宝箱・イベント部屋・仲間
+- `items.test.ts` … 未鑑定アイテムと持ち物袋
+- `progress.test.ts` … 記録・実績と、自動操作での通しプレイ
+
+### E2E テスト（`tests/e2e/`、Playwright）
+
+`playwright.config.ts` の設定で、スマホの 3 サイズ（375×667・390×844・430×932、タッチ操作あり）それぞれで実行します。
+テスト用のサーバー（`pnpm dev` と同じ `serve`、ポート 4173）は自動で起動します。
+
+- タイトル表示・エラーが出ないこと、操作ボタンが画面に収まり指で押せる大きさであること
+- スワイプ・タップでの移動、⏳待つ、メニュー（地図・ルール解説）
+- 🎒持ち物袋、商人での買い物、呪われた装備、中断と「続きから」、PWA のマニフェスト
+- 主要画面のスクリーンショットを `test-results/screenshots/<画面サイズ>/` に保存
+
+`playwright install` を使わず手元の Chromium で動かしたいときは、`PLAYWRIGHT_CHROMIUM_PATH=/path/to/chrome pnpm test:e2e` のように指定します。
 
 ## ブラウザで確認する
 
 ```sh
-python3 -m http.server 8000
+pnpm dev
 ```
 
-を実行して http://localhost:8000/dungeon/ を開きます。
+を実行して http://127.0.0.1:4173/dungeon/ を開きます。
 
 ## 更新するとき
 
