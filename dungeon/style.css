@@ -67,3 +67,5 @@ html, body {
 #skills button:active { background: #4a3a22; }
 .panel ul { padding-left: 1.2em; margin: 4px 0 8px; }
 .panel li { margin: 3px 0; }
+#hud .row { flex-wrap: wrap; row-gap: 2px; gap: 10px; }
+#gold { color: #ffd76e; font-size: 13px; }
