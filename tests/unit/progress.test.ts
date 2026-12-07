@@ -22,17 +22,21 @@ test('実績は一度だけ達成され、欠片が10もらえる', () => {
 });
 
 // ---------- 通しプレイ ----------
-test('自動操作で何度遊んでもエラーが出ない（各職業・今日の迷宮）', () => {
+test('自動操作で何度遊んでもエラーが出ない（全職業・転職・技・今日の迷宮）', () => {
   const g = loadGame({ seed: 7 });
   const out = g.run(`(() => {
     const res = [];
-    for (const [k, mode] of [['warrior','normal'],['thief','normal'],['mage','normal'],['warrior','daily'],['thief','normal'],['mage','normal']]) {
+    for (const [k, mode] of [['warrior','normal'],['thief','normal'],['mage','normal'],['hunter','normal'],['priest','normal'],['warrior','daily'],['hunter','daily'],['priest','normal']]) {
       hideOverlay(); newGame(k, mode);
       for (let step = 0; step < 3000 && !S.over; step++) {
         busy = false;
         const p = S.p;
         if (S.offerEquip) { const it = S.offerEquip; S.offerEquip = null; if (S.items.includes(it)) takeEquip(it); }
-        while (S.picks > 0) { learnSkill(skillChoices()[0]); S.picks--; S.pickOffer = null; }
+        while (S.picks > 0) { const c = skillChoices(); if (c.length) learnSkill(c[0]); S.picks--; S.pickOffer = null; }
+        if (canPromote()) promote();
+        const ready = S.p.skills.filter(k => SKILLS[k].type === 'active' && !(S.p.cd[k] > 0));
+        if (ready.length && S.enemies.some(e => visible(e.x, e.y)) && step % 3 === 0) { const t = S.turns; useSkill(ready[0]); if (S.turns !== t) continue; }
+        if (p.bag && p.bag.length && step % 50 === 0) { useBagItem(0); busy = false; continue; }
         if (p.hp < p.maxHp * 0.35 && p.potions > 0) { usePotion(); continue; }
         if (p.oil < 30 && p.oils > 0) { useOil(); continue; }
         const adj = S.enemies.filter(e => Math.abs(e.x - p.x) + Math.abs(e.y - p.y) === 1);
@@ -48,6 +52,6 @@ test('自動操作で何度遊んでもエラーが出ない（各職業・今�
     }
     return res;
   })()`);
-  assert.equal(out.length, 6);
+  assert.equal(out.length, 8);
   assert.ok(out.every((d: number) => d >= 1));
 });

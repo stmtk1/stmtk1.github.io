@@ -19,6 +19,7 @@ pnpm exec playwright install chromium   # E2E テスト用のブラウザ（初�
 ```sh
 pnpm test            # ユニットテスト → E2E テストの順にすべて実行
 pnpm test:unit       # ユニットテストだけ（ブラウザ不要・数秒で終わる）
+pnpm test:coverage   # ユニットテストのカバレッジ（dungeon/game.js の行・分岐・関数）
 pnpm test:e2e        # スマホ画面サイズの E2E テスト（Playwright）
 pnpm test:e2e:ui     # Playwright の UI モードで E2E を確認しながら実行
 pnpm typecheck       # テストコードの型チェック
@@ -40,7 +41,14 @@ pnpm test:e2e -g "商人"
 - `floors.test.ts` … 罠・隠し部屋・番人・ボス・深層
 - `shop-events.test.ts` … 金貨・商人・宝箱・イベント部屋・仲間
 - `items.test.ts` … 未鑑定アイテムと持ち物袋
-- `progress.test.ts` … 記録・実績と、自動操作での通しプレイ
+- `progress.test.ts` … 記録・実績と、自動操作での通しプレイ（全職業・転職あり）
+- `jobs.test.ts` … 職業・上位ジョブ（転職）・ジョブ専用の技
+- `skills.test.ts` … 共通の技の効果と待ち時間
+- `monsters.test.ts` … 敵ごとの特殊な行動
+- `meta.test.ts` … 永続強化・設定・今日の迷宮・記録
+- `extras.test.ts` … 祭壇・泉などのイベントと細かな仕様
+- `ui.test.ts` … HUD・オーバーレイ・キー操作・タッチ操作
+- `edge-cases.test.ts` … 使えない条件・境界値・古いセーブからの再開
 
 ### E2E テスト（`tests/e2e/`、Playwright）
 
@@ -50,6 +58,8 @@ pnpm test:e2e -g "商人"
 - タイトル表示・エラーが出ないこと、操作ボタンが画面に収まり指で押せる大きさであること
 - スワイプ・タップでの移動、⏳待つ、メニュー（地図・ルール解説）
 - 🎒持ち物袋、商人での買い物、呪われた装備、中断と「続きから」、PWA のマニフェスト
+- 職業選択・狩人の弓・転職の流れ・技ボタン（`jobs.spec.ts`）
+- タイトルの各画面・永続強化・設定の保存・今日の迷宮・ゲームオーバー・階段（`screens.spec.ts`）
 - 主要画面のスクリーンショットを `test-results/screenshots/<画面サイズ>/` に保存
 
 `playwright install` を使わず手元の Chromium で動かしたいときは、`PLAYWRIGHT_CHROMIUM_PATH=/path/to/chrome pnpm test:e2e` のように指定します。
