@@ -7,6 +7,7 @@ AI エージェント（Claude Code・Codex など）向けの作業ルールで
 | この `AGENTS.md` | 必ず守るルール、コマンド、作業手順、完了条件 | 毎回 |
 | [`docs/agents/architecture.md`](docs/agents/architecture.md) | ファイル構成、`game.js` の構造、状態 `S`・`META`・セーブ形式、描画と入力、PWA | コードを読む・変えるとき |
 | [`docs/agents/game-systems.md`](docs/agents/game-systems.md) | 各ゲームシステム（迷宮生成・戦闘・灯り・技・職業・装備・アイテム・商人・罠・敵 など）の仕様と、関係する関数・定数 | ゲームの仕様を変える・足すとき |
+| [`docs/balance.md`](docs/balance.md) | バランス計測（`pnpm balance`）のボット・表の見方・目安 | 敵・職業・灯油・難易度などの数値を変えるとき |
 | [`docs/agents/testing.md`](docs/agents/testing.md) | ユニット・E2E テストの構成、ヘルパー、書き方の型、よくある落とし穴 | テストを書く・直すとき（＝機能を変えるときは毎回） |
 
 ## 適用範囲
@@ -48,6 +49,7 @@ pnpm test:e2e       # E2E テスト（Playwright、スマホ 3 サイズ × 全�
 pnpm test           # ユニット → E2E の順にすべて
 pnpm test:e2e:ui    # Playwright の UI モード
 pnpm dev            # http://127.0.0.1:4173/dungeon/ でゲームを配信して確認
+pnpm balance        # バランス計測（ボットで何百回も遊んで表にする。既定 約 20 分、--runs 30 --only class なら数分）
 ```
 
 一部だけ実行する:
@@ -132,4 +134,5 @@ pnpm test:e2e --project=mobile-390x844
 - `dungeon/` に npm パッケージ・ビルド工程・外部 CDN を持ち込む。
 - ルール解説を更新せずにゲームの仕様を変える。
 - `sw.js` の `VERSION` を上げずに `dungeon/` を変える。
+- 敵・職業・灯油などの数値を調整したのに、変更前後で同じ引数の `pnpm balance` の表を比べない（比べた結果は PR に書く）。
 - ユーザーに頼まれていないゲームバランスの大きな変更（敵の強さ・ドロップ率などの数値の調整）を、ついでに入れる。必要だと思ったら提案にとどめる。
