@@ -25,10 +25,10 @@ test("永続強化：欠片が足りないと買えず、最大まで上げる�
   const g = loadGame();
   g.run("META.shards = 5; showUpgrades()");
   assert.equal(g.button("体力").disabled, true);
-  g.run("META.shards = 9999; META.upg.potion = 2; showUpgrades()");
+  g.run("META.shards = 9999; META.upg.potion = 4; showUpgrades()");
   assert.ok(String(g.button("回復薬").textContent).includes("最大"));
   g.press("回復薬");
-  assert.equal(g.run("META.upg.potion"), 2);
+  assert.equal(g.run("META.upg.potion"), 4);
   assert.equal(g.run("META.shards"), 9999);
 });
 

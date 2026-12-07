@@ -181,12 +181,20 @@ const ADV_OF = Object.fromEntries(Object.entries(CLASSES).filter(([, c]) => c.ad
 const BASE_CLASSES = Object.keys(CLASSES).filter(k => !CLASSES[k].adv);
 const OLD_CLASS = { name: '冒険者', ch: '🧭' }; // 職業導入前のセーブ用
 
+// 永続強化。費用の式は昔の上限までは変えない（これまでに買った分と釣り合いを保つ）
 const UPGRADES = {
-  hp:     { name: '体力',   desc: '最大HP+3',     max: 5, cost: l => 8 + l * 8 },
-  oil:    { name: '灯油',   desc: '初期灯油+15',  max: 5, cost: l => 8 + l * 8 },
-  atk:    { name: '攻撃',   desc: '攻撃+1',       max: 3, cost: l => 20 + l * 20 },
-  def:    { name: '防御',   desc: '防御+1',       max: 3, cost: l => 20 + l * 20 },
-  potion: { name: '回復薬', desc: '初期回復薬+1', max: 2, cost: l => 15 + l * 20 },
+  hp:      { name: '体力',     ch: '❤️', desc: '最大HP+3',               max: 10, cost: l => 8 + l * 8 },
+  oil:     { name: '灯油',     ch: '🛢️', desc: '初期灯油+15',            max: 10, cost: l => 8 + l * 8 },
+  atk:     { name: '攻撃',     ch: '⚔️', desc: '攻撃+1',                 max: 6,  cost: l => 20 + l * 20 },
+  def:     { name: '防御',     ch: '🛡️', desc: '防御+1',                 max: 6,  cost: l => 20 + l * 20 },
+  potion:  { name: '回復薬',   ch: '🧪', desc: '初期回復薬+1',           max: 4,  cost: l => 15 + l * 20 },
+  bomb:    { name: '爆弾',     ch: '💣', desc: '初期爆弾+1',             max: 3,  cost: l => 15 + l * 15 },
+  star:    { name: '投げ星',   ch: '✴️', desc: '初期投げ星+3',           max: 3,  cost: l => 10 + l * 10 },
+  gold:    { name: '路銀',     ch: '💰', desc: '初期金貨+15G',           max: 5,  cost: l => 10 + l * 10 },
+  xp:      { name: '修練',     ch: '📖', desc: '得る経験値+10%',         max: 5,  cost: l => 25 + l * 25 },
+  shard:   { name: '欠片集め', ch: '✨', desc: '冒険の終わりの欠片+10%', max: 5,  cost: l => 30 + l * 30 },
+  lantern: { name: 'ランタン', ch: '🏮', desc: '灯りの範囲+0.5',         max: 2,  cost: l => 60 + l * 60 },
+  ward:    { name: '守りの護符', ch: '🧿', desc: '冒険ごとに一度、倒れてもHP30%で復活', max: 1, cost: () => 150 },
 };
 
 const ACHS = [
@@ -323,6 +331,8 @@ function loadMeta() {
 let META = loadMeta();
 function saveMeta() { try { localStorage.setItem(META_KEY, JSON.stringify(META)); } catch (e) {} }
 const upLv = k => META.upg[k] || 0;
+// 冒険中に効く強化（newGame の時点の値。古いセーブは強化なし）
+const runUp = k => (S.upg && S.upg[k]) || 0;
 
 function unlock(id) {
   if (META.ach[id]) return;
@@ -583,7 +593,10 @@ function newGame(clsKey = 'warrior', mode = 'normal') {
   const hp = c.hp + upLv('hp') * 3, oil = c.oil + upLv('oil') * 15;
   S = {
     p: { x: 0, y: 0, vx: 0, vy: 0, hp, maxHp: hp, atk: c.atk + upLv('atk'), def: c.def + upLv('def'), lv: 1, xp: 0, next: 8,
-         oil, maxOil: Math.max(160, oil + 40), poison: 0, potions: c.potions + upLv('potion'), bombs: c.bombs, stars: c.stars || 0 },
+         oil, maxOil: Math.max(160, oil + 40), poison: 0, potions: c.potions + upLv('potion'), bombs: c.bombs + upLv('bomb'),
+         stars: (c.stars || 0) + upLv('star') * 3, gold: upLv('gold') * 15, ward: upLv('ward') },
+    // 冒険中に効く強化は始めた時点の値を持たせる（途中でタイトルに戻って買っても、この冒険には効かない）
+    upg: { xp: upLv('xp'), shard: upLv('shard'), lantern: upLv('lantern') },
     cls: clsKey, mode, date: daily ? todayStr() : null, picks: 0,
     depth: 1, turns: 0, kills: 0, logs: [], over: false, won: false, usedPotion: false,
   };
@@ -623,7 +636,7 @@ function finishRun() {
     const score = runScore();
     if (!prev || score > prev.score) META.daily[S.date] = { score, depth: S.depth, won: S.won, turns: S.turns, cls: S.cls };
   }
-  const earned = S.depth * 2 + S.kills + (S.won ? 30 : 0);
+  const earned = Math.floor((S.depth * 2 + S.kills + (S.won ? 30 : 0)) * (1 + runUp('shard') * 0.1));
   META.shards += earned; META.totalShards += earned;
   S.earned = earned;
   saveMeta();
@@ -649,7 +662,7 @@ function lightRadius() {
   let base = o > 100 ? 5.5 : o > 50 ? 4.5 : o > 20 ? 3.5 : o > 0 ? 2.5 : 1.5;
   if (S.rule === 'dark') base = Math.max(1.5, base - 1.5);
   // レベルが上がるほどランタンの扱いがうまくなり、少し遠くまで照らせる（灯りが消えると効果なし）
-  const bonus = o > 0 ? Math.min(1.5, (S.p.lv - 1) * 0.25) + (cls().light || 0) + (hasSkill('owl') ? 1 : 0) + eqStat('light') : 0;
+  const bonus = o > 0 ? Math.min(1.5, (S.p.lv - 1) * 0.25) + (cls().light || 0) + (hasSkill('owl') ? 1 : 0) + eqStat('light') + runUp('lantern') * 0.5 : 0;
   return base + bonus;
 }
 let vis = new Float32Array(W * H);
@@ -995,7 +1008,7 @@ function killEnemy(e) {
 }
 
 function gainXp(n) {
-  const p = S.p; p.xp += n;
+  const p = S.p; p.xp += Math.round(n * (1 + runUp('xp') * 0.1));
   while (p.xp >= p.next) {
     p.xp -= p.next; p.lv++; p.next = Math.floor(p.next * 1.6) + 3;
     p.maxHp += 6; p.hp = Math.min(p.maxHp, p.hp + 12); p.atk += 1;
@@ -1370,6 +1383,9 @@ function hurtPlayer(d, src) {
   if (p.hp <= 0 && hasSkill('revive') && !p.revived) {
     p.revived = true; p.hp = Math.ceil(p.maxHp / 2);
     log('復活の加護！ 光に包まれて立ち上がった。', 'good'); popup(p.x, p.y, '🕊️', '#fff'); sfx('level');
+  } else if (p.hp <= 0 && p.ward > 0) {
+    p.ward--; p.hp = Math.max(1, Math.ceil(p.maxHp * 0.3));
+    log('守りの護符が砕け、踏みとどまった！', 'good'); popup(p.x, p.y, '🧿', '#9cf'); sfx('level');
   }
   popup(p.x, p.y, `-${d}`, '#ff6b6b'); flash(p); sfx('hurt'); vibe(35);
   if (p.sleep > 0 && p.hp > 0) { p.sleep = 0; log('痛みで目が覚めた！'); }
@@ -1995,7 +2011,10 @@ ${BASE_CLASSES.map(k => { const c = CLASSES[ADV_OF[k]], s = SKILLS[c.skill]; ret
 ${BASE_CLASSES.map(k => `<p><b>${CLASSES[k].ch} ${CLASSES[k].name}</b></p><ul>${Object.values(SKILLS).filter(s => s.job === k).map(skLi).join('')}</ul>`).join('')}
 <h3>灯りの欠片と強化</h3>
 <ul><li>冒険が終わると「到達階×2＋撃破数（＋踏破で30）」の欠片がもらえる。実績1つにつき+10</li>
-<li>タイトルの「強化」で、初期の体力・灯油・攻撃・防御・回復薬を強化。すべての冒険に効く</li></ul>
+<li>タイトルの「✨ 強化」で欠片を使って強化する。強化はすべての冒険（今日の迷宮も）に効く。次の冒険から効き、遊んでいる途中の冒険には効かない</li></ul>
+<p>効果は1段階ぶん。段階が上がるほど費用も上がる。</p>
+<ul>${Object.values(UPGRADES).map(u => `<li>${u.ch} <b>${u.name}</b>：${u.desc}（最大${u.max}段階、${u.max > 1 ? `${u.cost(0)}〜${u.cost(u.max - 1)}` : u.cost(0)}欠片）</li>`).join('')}</ul>
+<p>修練は経験値を、欠片集めは冒険の終わりにもらう欠片を（端数切り捨て）増やす。ランタンは灯油が残っているときだけ効く。守りの護符は聖者の「復活の加護」が先に使われ、そのあとで倒れたときに効く。</p>
 <h3>今日の迷宮</h3>
 <p>日付ごとに決まった迷宮。地形・敵・アイテム・罠・特殊な階の配置は、その日なら誰がどの職業で遊んでも同じ。何度でも挑戦でき、その日の最高記録が残る。</p>
 <h3>記録</h3>
@@ -2059,12 +2078,17 @@ function chooseClass(mode) {
   showOverlay(daily ? '今日の迷宮' : '職業を選ぶ', body, btns);
 }
 
+function upgradeRest() {
+  return Object.entries(UPGRADES).reduce((a, [k, u]) => { for (let l = upLv(k); l < u.max; l++) a += u.cost(l); return a; }, 0);
+}
 function showUpgrades() {
-  const body = `<p class="center">✨ 灯りの欠片: <b>${META.shards}</b></p><p>欠片は冒険の終わり（到達階・撃破数・踏破）と実績で手に入る。強化はすべての冒険（今日の迷宮も）に効く。</p>`;
+  const done = Object.entries(UPGRADES).reduce((a, [k, u]) => a + Math.min(upLv(k), u.max), 0);
+  const all = Object.values(UPGRADES).reduce((a, u) => a + u.max, 0);
+  const body = `<p class="center">✨ 灯りの欠片: <b>${META.shards}</b></p><p class="center">強化 ${done}/${all}（すべて最大まであと ${upgradeRest()} 欠片）</p><p>欠片は冒険の終わり（到達階・撃破数・踏破）と実績で手に入る。強化はすべての冒険（今日の迷宮も）に効く。</p>`;
   const btns = Object.entries(UPGRADES).map(([k, u]) => {
     const l = upLv(k), maxed = l >= u.max, cost = u.cost(l);
-    const dots = '●'.repeat(l) + '○'.repeat(u.max - l);
-    return [`${u.name} ${dots}　${u.desc}　${maxed ? '最大' : cost + '欠片'}`, () => {
+    const dots = '●'.repeat(Math.min(l, u.max)) + '○'.repeat(Math.max(0, u.max - l));
+    return [`${u.ch} ${u.name} ${dots}　${maxed ? '最大' : cost + '欠片'}\n${u.desc}`, () => {
       if (!maxed && META.shards >= cost) { META.shards -= cost; META.upg[k] = l + 1; saveMeta(); }
       showUpgrades();
     }, false, maxed || META.shards < cost];

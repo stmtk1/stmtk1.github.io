@@ -49,6 +49,7 @@ pnpm test:e2e -g "商人"
 - `extras.test.ts` … 祭壇・泉などのイベントと細かな仕様
 - `ui.test.ts` … HUD・オーバーレイ・キー操作・タッチ操作
 - `edge-cases.test.ts` … 使えない条件・境界値・古いセーブからの再開
+- `upgrades.test.ts` … 永続強化の上限・費用・新しい強化の効果
 
 ### E2E テスト（`tests/e2e/`、Playwright）
 
@@ -60,6 +61,7 @@ pnpm test:e2e -g "商人"
 - 🎒持ち物袋、商人での買い物、呪われた装備、中断と「続きから」、PWA のマニフェスト
 - 職業選択・狩人の弓・転職の流れ・技ボタン（`jobs.spec.ts`）
 - タイトルの各画面・永続強化・設定の保存・今日の迷宮・ゲームオーバー・階段（`screens.spec.ts`）
+- 強化画面の全項目が押せること・新しい強化が次の冒険に効くこと（`upgrades.spec.ts`）
 - 主要画面のスクリーンショットを `test-results/screenshots/<画面サイズ>/` に保存
 
 `playwright install` を使わず手元の Chromium で動かしたいときは、`PLAYWRIGHT_CHROMIUM_PATH=/path/to/chrome pnpm test:e2e` のように指定します。
