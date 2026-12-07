@@ -142,6 +142,7 @@ const SKILLS = {
   fireball: { name: '火の玉',     ch: '🔥', type: 'active', cd: 5,  desc: '見えている一番近い敵に攻撃力×2の炎' },
   flash:    { name: '閃光',       ch: '✨', type: 'active', cd: 12, desc: '見えている敵すべてを3ターン動けなくする' },
   heal:     { name: '癒しの灯',   ch: '💚', type: 'active', cd: 14, desc: '灯油15を使ってHPを40%回復、毒も消す' },
+  beacon:   { name: '灯火',       ch: '🏮', type: 'active', cd: 8,  desc: 'その場に灯火を置く。この階にいる間、周囲4マスを照らし続ける（同時に3つまで）' },
   quake:    { name: '地鳴り',     ch: '🪨', type: 'active', cd: 10, desc: '周囲2マスの敵にダメージ＋1ターン動けなくする' },
   vampire:  { name: '吸命',       ch: '🩸', type: 'passive', desc: '敵を倒すたびにHPが3回復' },
   thrift:   { name: '灯りの節約', ch: '🕯️', type: 'passive', desc: '灯油の減りが半分になる' },
@@ -284,7 +285,7 @@ function newFloor(depth) {
   const { map, rooms, secret } = genFloor(depth);
   S.map = map; S.depth = depth;
   S.seen = new Array(W * H).fill(0);
-  S.enemies = []; S.items = []; S.traps = []; S.secret = secret; S.fall = false;
+  S.enemies = []; S.items = []; S.traps = []; S.secret = secret; S.fall = false; S.beacons = [];
   S.rule = depth >= 2 && !isGuardFloor(depth) && rnd() < 0.35 ? pick(Object.keys(RULES)) : null;
   const start = rooms[0];
   S.p.x = start.cx; S.p.y = start.cy; S.p.vx = S.p.x; S.p.vy = S.p.y;
@@ -450,6 +451,17 @@ function computeFov() {
   }
   // 一度通った場所（とその周囲）は明るいまま残す: seen = 2
   for (let y = py - 1; y <= py + 1; y++) for (let x = px - 1; x <= px + 1; x++) if (inB(x, y)) S.seen[idx(x, y)] = 2;
+  // 置いた灯火のまわりも照らす
+  for (const b of S.beacons || []) {
+    for (let y = b.y - 4; y <= b.y + 4; y++) for (let x = b.x - 4; x <= b.x + 4; x++) {
+      if (!inB(x, y)) continue;
+      const d = Math.hypot(x - b.x, y - b.y);
+      if (d > 4.2 || !los(b.x, b.y, x, y)) continue;
+      const i = idx(x, y);
+      vis[i] = Math.max(vis[i], Math.max(0.3, 0.85 - d * 0.12));
+      if (!S.seen[i]) S.seen[i] = 1;
+    }
+  }
   // 近くを照らすと罠と隠し部屋の亀裂が見つかる
   for (const t of S.traps || []) {
     if (!t.found && vis[idx(t.x, t.y)] > 0 && Math.hypot(t.x - px, t.y - py) <= 2.5) {
@@ -586,7 +598,7 @@ function pickUp(it) {
   switch (it.kind) {
     case 'potion': p.potions++; log('回復薬を拾った。'); break;
     case 'bomb': p.bombs++; log('爆弾を拾った。'); break;
-    case 'oil': p.oil = Math.min(p.maxOil, p.oil + 60); log('灯油を注ぎ足した。灯りが強くなる。', 'good'); break;
+    case 'oil': p.oils = (p.oils || 0) + 1; log('灯油を拾った。🪔ボタンで好きなときに注ぎ足せる。', 'good'); break;
     case 'sword': p.atk++; log('剣のかけらで武器を鍛えた。攻撃+1', 'good'); break;
     case 'shield': p.def++; log('盾のかけらで守りを固めた。防御+1', 'good'); break;
     case 'scroll':
@@ -760,6 +772,14 @@ function useSkill(id) {
       popup(p.x, p.y, `+${h}`, '#8fe388'); log(`癒しの灯でHPが${h}回復した。`, 'good');
       break;
     }
+    case 'beacon': {
+      S.beacons = S.beacons || [];
+      if (S.beacons.some(b => b.x === p.x && b.y === p.y)) { log('ここにはもう灯火がある。'); ok = false; break; }
+      S.beacons.push({ x: p.x, y: p.y });
+      if (S.beacons.length > 3) S.beacons.shift();
+      log('灯火をともした。あたりが明るくなる。', 'good');
+      break;
+    }
     case 'quake': {
       const t = near(2);
       if (!t.length) { log('近くに敵がいない。'); ok = false; break; }
@@ -871,6 +891,18 @@ function enemyAttack(e) {
   hurtPlayer(d, m.name);
   if (m.poison && rnd() < 0.5) { p.poison = 4; log('毒を受けた！', 'bad'); }
   if (m.drain && p.oil > 0) { const o = Math.min(p.oil, m.drain); p.oil -= o; log(`${m.name}に灯油を${o}吸われた！`, 'bad'); }
+}
+
+function useOil() {
+  if (!S || S.over || busy || !(S.p.oils > 0)) return;
+  const p = S.p;
+  if (p.oil >= p.maxOil) { log('ランタンはもう満タンだ。'); return; }
+  p.oils--;
+  const add = Math.min(60, p.maxOil - p.oil);
+  p.oil += add;
+  popup(p.x, p.y, `🪔+${add}`, '#ffd36e');
+  log(`灯油を注ぎ足した。灯りが強くなる。（+${add}）`, 'good');
+  endTurn();
 }
 
 function usePotion() {
@@ -990,6 +1022,13 @@ function frame(now) {
     }
   }
 
+  for (const b of S.beacons || []) {
+    const bx = (b.x + 0.5 - camX) * ts, by = (b.y + 0.5 - camY) * ts;
+    const g = ctx.createRadialGradient(bx, by, 2, bx, by, ts * 1.4);
+    g.addColorStop(0, `rgba(255,180,90,${0.3 * flick})`); g.addColorStop(1, 'rgba(255,180,90,0)');
+    ctx.fillStyle = g; ctx.fillRect(bx - ts * 1.4, by - ts * 1.4, ts * 2.8, ts * 2.8);
+    drawEmoji('🏮', bx, by, ts * 0.55);
+  }
   for (const t of S.traps || []) {
     if (!t.found || !S.seen[idx(t.x, t.y)]) continue;
     ctx.globalAlpha = visible(t.x, t.y) ? 0.9 : 0.45;
@@ -1083,8 +1122,8 @@ function updateHud() {
   $('oilFill').style.width = `${(p.oil / p.maxOil) * 100}%`;
   $('oilText').textContent = `${p.oil}`;
   renderSkills();
-  $('potionN').textContent = p.potions; $('bombN').textContent = p.bombs;
-  $('potionBtn').disabled = p.potions <= 0; $('bombBtn').disabled = p.bombs <= 0;
+  $('potionN').textContent = p.potions; $('bombN').textContent = p.bombs; $('oilN').textContent = p.oils || 0;
+  $('potionBtn').disabled = p.potions <= 0; $('bombBtn').disabled = p.bombs <= 0; $('oilBtn').disabled = !(p.oils > 0);
   const colors = { good: '#9be38f', bad: '#ff8a7a', warn: '#ffd36e' };
   $('log').innerHTML = S.logs.slice(-3).map(l => `<div style="color:${colors[l.cls] || ''}">${l.msg}</div>`).join('');
 }
@@ -1155,7 +1194,8 @@ function showRules(back) {
 <h3>アイテム</h3>
 <ul><li>🧪 回復薬：HPを12＋最大HPの30%回復、毒も治る</li>
 <li>💣 爆弾：自分の周囲2マス（5×5）の敵全員に10＋階数×2のダメージ。自分は無傷</li>
-<li>🪔 灯油：+60　📜 地図の巻物：その階の地図がわかる</li>
+<li>🪔 灯油：拾うと持ち物に入る。画面下の🪔ボタンで好きなときに使い、灯油+60（最大量まで。満タンのときは使えない）</li>
+<li>📜 地図の巻物：その階の地図がわかる</li>
 <li>🗡️ 剣のかけら：攻撃+1　🛡️ 盾のかけら：防御+1</li></ul>
 <h3>装備品</h3>
 <p>武器・防具・装飾品を1つずつ装備できる（青く光るアイテム）。空きがあれば自動で装備し、すでに装備していれば持ち替えるか選べる。置いていった装備は床に残る。</p>
@@ -1317,6 +1357,7 @@ function showMap() {
   g.beginPath(); g.arc((S.p.x + 0.5) * cell, (S.p.y + 0.5) * cell, cell * 0.7, 0, Math.PI * 2); g.fill();
 }
 $('potionBtn').addEventListener('click', usePotion);
+$('oilBtn').addEventListener('click', useOil);
 $('bombBtn').addEventListener('click', useBomb);
 $('waitBtn').addEventListener('click', waitTurn);
 
@@ -1386,6 +1427,7 @@ window.addEventListener('keydown', e => {
   if (e.key in map) { e.preventDefault(); playerAct(...DIRS[map[e.key]]); }
   else if (e.key === ' ' || e.key === '.') { e.preventDefault(); waitTurn(); }
   else if (e.key === '1') usePotion();
+  else if (e.key === '0' || e.key === 'o') useOil();
   else if (e.key === '2') useBomb();
   else if (/^[3-8]$/.test(e.key) && S) { const act = (S.p.skills || []).filter(k => SKILLS[k].type === 'active'); const k = act[+e.key - 3]; if (k) useSkill(k); }
 });
