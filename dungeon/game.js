@@ -8,8 +8,17 @@ const VIEW_COLS = 11;
 const SAVE_KEY = 'tomoshibi-save-v1';
 const BEST_KEY = 'tomoshibi-best-v1';
 
-const ri = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
-const pick = a => a[Math.floor(Math.random() * a.length)];
+// 乱数（デイリーダンジョンで同じ迷宮を再現できるようシード付き）
+let rngState = (Math.random() * 4294967296) >>> 0;
+function rnd() { // mulberry32
+  rngState = (rngState + 0x6D2B79F5) >>> 0;
+  let t = rngState;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+const pick = a => a[Math.floor(rnd() * a.length)];
 const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 
 const MONSTERS = {
@@ -31,7 +40,71 @@ const ITEMS = {
   bomb:   { ch: '💣', name: '爆弾' },
 };
 
+const CLASSES = {
+  warrior: { name: '剣士', ch: '⚔️', desc: '体力と攻撃が高く、正面から戦える。', hp: 26, atk: 4, def: 1, oil: 110, potions: 2, bombs: 0 },
+  thief:   { name: '盗賊', ch: '🗝️', desc: '灯油が多く、敵の攻撃を25%でかわす。爆弾2個を持って出発。', hp: 18, atk: 3, def: 0, oil: 150, potions: 1, bombs: 2, dodge: 0.25 },
+  mage:    { name: '魔術師', ch: '🔮', desc: '灯りが1マス広く、爆弾の威力が1.5倍。階を降りるたびに爆弾を1個作る。体は弱い。', hp: 18, atk: 3, def: 0, oil: 120, potions: 2, bombs: 2, light: 1, bombMul: 1.5, bombPerFloor: 1 },
+};
+const OLD_CLASS = { name: '冒険者', ch: '🧭' }; // 職業導入前のセーブ用
+
+const UPGRADES = {
+  hp:     { name: '体力',   desc: '最大HP+3',     max: 5, cost: l => 8 + l * 8 },
+  oil:    { name: '灯油',   desc: '初期灯油+15',  max: 5, cost: l => 8 + l * 8 },
+  atk:    { name: '攻撃',   desc: '攻撃+1',       max: 3, cost: l => 20 + l * 20 },
+  def:    { name: '防御',   desc: '防御+1',       max: 3, cost: l => 20 + l * 20 },
+  potion: { name: '回復薬', desc: '初期回復薬+1', max: 2, cost: l => 15 + l * 20 },
+};
+
+const ACHS = [
+  { id: 'kill1',         name: 'はじめの一歩',   desc: '敵を1体倒す' },
+  { id: 'b5',            name: '中層へ',         desc: 'B5Fに到達する' },
+  { id: 'clear',         name: '灯火の踏破者',   desc: '深淵の目を倒す' },
+  { id: 'clear_warrior', name: '剣の道',         desc: '剣士で踏破する' },
+  { id: 'clear_thief',   name: '影の道',         desc: '盗賊で踏破する' },
+  { id: 'clear_mage',    name: '魔の道',         desc: '魔術師で踏破する' },
+  { id: 'nopotion',      name: '薬いらず',       desc: '回復薬を使わずに踏破する' },
+  { id: 'lv8',           name: '熟練の冒険者',   desc: 'レベル8になる' },
+  { id: 'dark',          name: '闇を歩く者',     desc: '灯りが消えたまま階段を降りる' },
+  { id: 'bomb3',         name: '一網打尽',       desc: '1回の爆弾で3体以上倒す' },
+  { id: 'kills100',      name: '百戦錬磨',       desc: '敵を累計100体倒す' },
+  { id: 'daily',         name: '今日の挑戦',     desc: 'デイリーダンジョンを1回終える' },
+  { id: 'bestiary',      name: '迷宮の博物学者', desc: '図鑑の敵をすべて記録する' },
+  { id: 'collector',     name: '収集家',         desc: 'すべての種類のアイテムを拾う' },
+];
+const ACH_REWARD = 10;
+
+// ---------- meta (runs をまたいで残るデータ) ----------
+const META_KEY = 'tomoshibi-meta-v1';
+function defaultMeta() { return { shards: 0, totalShards: 0, upg: {}, kills: {}, items: {}, ach: {}, daily: {}, totalKills: 0, runs: 0 }; }
+function loadMeta() {
+  try { const m = JSON.parse(localStorage.getItem(META_KEY)); if (m) return Object.assign(defaultMeta(), m); } catch (e) {}
+  return defaultMeta();
+}
+let META = loadMeta();
+function saveMeta() { try { localStorage.setItem(META_KEY, JSON.stringify(META)); } catch (e) {} }
+const upLv = k => META.upg[k] || 0;
+
+function unlock(id) {
+  if (META.ach[id]) return;
+  const a = ACHS.find(a => a.id === id);
+  META.ach[id] = todayStr();
+  META.shards += ACH_REWARD; META.totalShards += ACH_REWARD;
+  saveMeta();
+  if (S) { log(`🏅 実績「${a.name}」を達成！（欠片+${ACH_REWARD}）`, 'good'); (S.newAch = S.newAch || []).push(id); }
+}
+
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function strSeed(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
 let S = null; // game state
+const cls = () => (S && CLASSES[S.cls]) || OLD_CLASS;
 
 // ---------- map generation ----------
 function idx(x, y) { return y * W + x; }
@@ -51,7 +124,7 @@ function genFloor(depth) {
   for (const r of rooms) for (let yy = r.y; yy < r.y + r.h; yy++) for (let xx = r.x; xx < r.x + r.w; xx++) map[yy * W + xx] = FLOOR;
   const carve = (a, b) => {
     let x = a.cx, y = a.cy;
-    const hFirst = Math.random() < .5;
+    const hFirst = rnd() < .5;
     const stepX = () => { while (x !== b.cx) { x += Math.sign(b.cx - x); map[y * W + x] = FLOOR; } };
     const stepY = () => { while (y !== b.cy) { y += Math.sign(b.cy - y); map[y * W + x] = FLOOR; } };
     if (hFirst) { stepX(); stepY(); } else { stepY(); stepX(); }
@@ -95,6 +168,7 @@ function makeMonster(kind, x, y, depth) {
 }
 
 function newFloor(depth) {
+  if (S.mode === 'daily') rngState = strSeed(`${S.date}#${depth}`);
   const { map, rooms } = genFloor(depth);
   S.map = map; S.depth = depth;
   S.seen = new Array(W * H).fill(0);
@@ -134,23 +208,33 @@ function newFloor(depth) {
     S.items.push({ kind, x: p[0], y: p[1] });
   }
   computeFov();
+  if (depth >= 5) unlock('b5');
+  if (depth > 1 && cls().bombPerFloor) { S.p.bombs += cls().bombPerFloor; log('魔力で爆弾をひとつ作り出した。'); }
   if (depth === MAX_FLOOR) log('空気が重い……最深部だ。何かがこちらを見ている。', 'warn');
   else log(`地下${depth}階に降りた。`);
 }
 
 // ---------- state ----------
-function newGame() {
+function newGame(clsKey = 'warrior', mode = 'normal') {
+  const c = CLASSES[clsKey];
+  const daily = mode === 'daily';
+  rngState = (Math.random() * 4294967296) >>> 0;
+  const hp = c.hp + upLv('hp') * 3, oil = c.oil + upLv('oil') * 15;
   S = {
-    p: { x: 0, y: 0, vx: 0, vy: 0, hp: 20, maxHp: 20, atk: 3, def: 0, lv: 1, xp: 0, next: 8, oil: 120, maxOil: 160, poison: 0, potions: 2, bombs: 0 },
-    depth: 1, turns: 0, kills: 0, logs: [], over: false, won: false,
+    p: { x: 0, y: 0, vx: 0, vy: 0, hp, maxHp: hp, atk: c.atk + upLv('atk'), def: c.def + upLv('def'), lv: 1, xp: 0, next: 8,
+         oil, maxOil: Math.max(160, oil + 40), poison: 0, potions: c.potions + upLv('potion'), bombs: c.bombs },
+    cls: clsKey, mode, date: daily ? todayStr() : null,
+    depth: 1, turns: 0, kills: 0, logs: [], over: false, won: false, usedPotion: false,
   };
   newFloor(1);
-  log('灯りが尽きる前に、迷宮の底へ。');
+  log(daily ? `今日の迷宮（${S.date}）に挑む。` : '灯りが尽きる前に、迷宮の底へ。');
+  META.runs++; saveMeta();
   save();
 }
 
 function save() {
   if (!S || S.over) { localStorage.removeItem(SAVE_KEY); return; }
+  S.rng = rngState;
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {}
 }
 function loadSave() {
@@ -159,6 +243,27 @@ function loadSave() {
 function getBest() {
   try { return JSON.parse(localStorage.getItem(BEST_KEY)) || null; } catch (e) { return null; }
 }
+function finishRun() {
+  if (S.finished) return;
+  S.finished = true;
+  if (S.won) {
+    unlock('clear');
+    if (CLASSES[S.cls]) unlock('clear_' + S.cls);
+    if (!S.usedPotion) unlock('nopotion');
+  }
+  if (S.mode === 'daily') {
+    unlock('daily');
+    const prev = META.daily[S.date];
+    const score = S.won ? 1000 - S.turns / 10 : S.depth * 10;
+    if (!prev || score > prev.score) META.daily[S.date] = { score, depth: S.depth, won: S.won, turns: S.turns, cls: S.cls };
+  }
+  const earned = S.depth * 2 + S.kills + (S.won ? 30 : 0);
+  META.shards += earned; META.totalShards += earned;
+  S.earned = earned;
+  saveMeta();
+  recordBest();
+}
+
 function recordBest() {
   const b = getBest();
   const score = S.won ? 1000 - S.turns / 10 : S.depth * 10;
@@ -175,7 +280,7 @@ function lightRadius() {
   const o = S.p.oil;
   const base = o > 100 ? 5.5 : o > 50 ? 4.5 : o > 20 ? 3.5 : o > 0 ? 2.5 : 1.5;
   // レベルが上がるほどランタンの扱いがうまくなり、少し遠くまで照らせる（灯りが消えると効果なし）
-  const bonus = o > 0 ? Math.min(1.5, (S.p.lv - 1) * 0.25) : 0;
+  const bonus = o > 0 ? Math.min(1.5, (S.p.lv - 1) * 0.25) + (cls().light || 0) : 0;
   return base + bonus;
 }
 let vis = new Float32Array(W * H);
@@ -236,7 +341,12 @@ function playerAct(dx, dy) {
 function killEnemy(e) {
   const m = MONSTERS[e.kind];
   S.enemies.splice(S.enemies.indexOf(e), 1);
-  S.kills++;
+  S.kills++; S.bombKills = (S.bombKills || 0) + 1;
+  META.kills[e.kind] = (META.kills[e.kind] || 0) + 1; META.totalKills++;
+  saveMeta();
+  unlock('kill1');
+  if (META.totalKills >= 100) unlock('kills100');
+  if (Object.keys(MONSTERS).every(k => META.kills[k])) unlock('bestiary');
   if (m.boss) {
     log(`${m.name}を倒した！ 迷宮に光が満ちていく……`, 'good');
     S.won = true; S.over = true;
@@ -256,6 +366,7 @@ function gainXp(n) {
     // 灯りの最大量を増やし、残りの灯油もその場で補充する（上限で切り捨てない）
     const addOil = 40;
     p.oil += addOil; p.maxOil = Math.max(p.maxOil + 10, p.oil);
+    if (p.lv >= 8) unlock('lv8');
     log(`レベル${p.lv}に上がった！ 灯油+${addOil}、灯りも強くなった。`, 'good');
     popup(p.x, p.y, 'LEVEL UP', '#8fe388');
     popups.push({ x: p.x, y: p.y + 0.45, text: `🪔+${addOil}`, color: '#ffd36e', t: -0.15 });
@@ -265,6 +376,8 @@ function gainXp(n) {
 function pickUp(it) {
   const p = S.p;
   S.items.splice(S.items.indexOf(it), 1);
+  META.items[it.kind] = (META.items[it.kind] || 0) + 1; saveMeta();
+  if (Object.keys(ITEMS).every(k => META.items[k])) unlock('collector');
   switch (it.kind) {
     case 'potion': p.potions++; log('回復薬を拾った。'); break;
     case 'bomb': p.bombs++; log('爆弾を拾った。'); break;
@@ -291,6 +404,7 @@ function endTurn() {
   if (S.over) return afterTurn();
 
   if (tile(p.x, p.y) === STAIRS) {
+    if (p.oil === 0) unlock('dark');
     newFloor(S.depth + 1);
     return afterTurn();
   }
@@ -302,7 +416,7 @@ function endTurn() {
 
 function afterTurn() {
   if (!S.won && S.p.hp <= 0) { S.p.hp = 0; S.over = true; setTimeout(showEnd, 600); }
-  if (S.over) recordBest();
+  if (S.over) finishRun();
   save();
   updateHud();
 }
@@ -322,8 +436,8 @@ function enemiesAct() {
     if (S.over) return;
     const m = MONSTERS[e.kind];
     const md = Math.abs(e.x - p.x) + Math.abs(e.y - p.y);
-    if (!e.awake && (visible(e.x, e.y) || md <= 2) && (Math.random() < 0.75 || md <= r)) e.awake = true;
-    if (!e.awake) { if (Math.random() < 0.3) wander(e); continue; }
+    if (!e.awake && (visible(e.x, e.y) || md <= 2) && (rnd() < 0.75 || md <= r)) e.awake = true;
+    if (!e.awake) { if (rnd() < 0.3) wander(e); continue; }
     if (m.slow && S.turns % 2 === 0) continue;
     if (m.boss) {
       e.cool = (e.cool || 0) + 1;
@@ -340,7 +454,7 @@ function enemiesAct() {
       }
     }
     if (md === 1) { enemyAttack(e); continue; }
-    if (m.erratic && Math.random() < 0.4) { wander(e); continue; }
+    if (m.erratic && rnd() < 0.4) { wander(e); continue; }
     let best = null, bd = 1e9;
     for (const [dx, dy] of DIRS) {
       const nx = e.x + dx, ny = e.y + dy;
@@ -363,18 +477,18 @@ function wander(e) {
 
 function enemyAttack(e) {
   const m = MONSTERS[e.kind], p = S.p;
-  if (Math.random() < 0.1) { log(`${m.name}の攻撃をかわした。`); popup(p.x, p.y, 'miss', '#aaa'); return; }
+  if (rnd() < (cls().dodge || 0.1)) { log(`${m.name}の攻撃をかわした。`); popup(p.x, p.y, 'miss', '#aaa'); return; }
   const d = dmgCalc(e.atk, p.def);
   bump(e, Math.sign(p.x - e.x), Math.sign(p.y - e.y));
   log(`${m.name}の攻撃！ ${d}のダメージ。`, 'bad');
   hurtPlayer(d, m.name);
-  if (m.poison && Math.random() < 0.5) { p.poison = 4; log('毒を受けた！', 'bad'); }
+  if (m.poison && rnd() < 0.5) { p.poison = 4; log('毒を受けた！', 'bad'); }
 }
 
 function usePotion() {
   if (!S || S.over || busy || S.p.potions <= 0) return;
   const p = S.p;
-  p.potions--;
+  p.potions--; S.usedPotion = true;
   const h = Math.min(p.maxHp - p.hp, 12 + Math.floor(p.maxHp * 0.3));
   p.hp += h; p.poison = 0;
   popup(p.x, p.y, `+${h}`, '#8fe388');
@@ -387,15 +501,16 @@ function useBomb() {
   const p = S.p;
   p.bombs--;
   explosion = { x: p.x, y: p.y, t: 0 };
-  let hit = 0;
+  let hit = 0; S.bombKills = 0;
   for (const e of S.enemies.slice()) {
     if (Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) <= 2) {
-      const d = 10 + S.depth * 2;
+      const d = Math.round((10 + S.depth * 2) * (cls().bombMul || 1));
       e.hp -= d; e.awake = true; hit++;
       popup(e.x, e.y, `-${d}`, '#ffb347');
       if (e.hp <= 0) killEnemy(e);
     }
   }
+  if (S.bombKills >= 3) unlock('bomb3');
   log(hit ? `爆弾が炸裂！ ${hit}体を巻き込んだ。` : '爆弾が炸裂した……が、誰もいなかった。');
   if (S.over) { afterTurn(); return; }
   endTurn();
@@ -558,8 +673,8 @@ const $ = id => document.getElementById(id);
 function updateHud() {
   if (!S) return;
   const p = S.p;
-  $('floor').textContent = `B${S.depth}F`;
-  $('lv').textContent = `Lv${p.lv}`;
+  $('floor').textContent = `B${S.depth}F${S.mode === 'daily' ? ' 📅' : ''}`;
+  $('lv').textContent = `${cls().ch}Lv${p.lv}`;
   $('stats').textContent = `攻${p.atk} 防${p.def}${p.poison ? ' ☠毒' : ''}`;
   $('hpFill').style.width = `${(p.hp / p.maxHp) * 100}%`;
   $('hpText').textContent = `${p.hp}/${p.maxHp}`;
@@ -576,13 +691,15 @@ function showOverlay(title, html, buttons) {
   $('ovTitle').textContent = title;
   $('ovBody').innerHTML = html;
   const box = $('ovButtons'); box.innerHTML = '';
-  for (const [label, fn, primary] of buttons) {
+  for (const [label, fn, primary, disabled] of buttons) {
     const b = document.createElement('button');
     b.textContent = label; if (primary) b.className = 'primary';
+    if (disabled) b.disabled = true;
     b.addEventListener('click', () => { hideOverlay(); fn(); });
     box.appendChild(b);
   }
   $('overlay').classList.add('show'); busy = true;
+  $('overlay').querySelector('.panel').scrollTop = 0;
 }
 function hideOverlay() { $('overlay').classList.remove('show'); busy = false; }
 
@@ -593,7 +710,7 @@ const HELP = `
 敵に向かって進むと攻撃。階段に乗ると次の階へ。</p>
 <p>🪔 灯油は1歩ごとに減り、少なくなると見える範囲が狭まる。尽きると体力を削られる。レベルが上がると灯油が40補充され、照らせる範囲も広がる。</p>
 <div class="legend">
-<span>🧪 回復薬</span><span>💣 爆弾（周囲2マス）</span>
+<span>🧪 回復薬</span><span>💣 爆弾（周囲2マスの敵に大ダメージ）</span>
 <span>🪔 灯油 +60</span><span>📜 地図の巻物</span>
 <span>🗡️ 攻撃 +1</span><span>🛡️ 防御 +1</span>
 </div>`;
@@ -603,26 +720,94 @@ function bestHtml() {
   if (!b) return '';
   return `<p class="center">自己ベスト: ${b.won ? `🏆 踏破（${b.turns}ターン）` : `B${b.depth}F`} / Lv${b.lv}</p>`;
 }
+const recStr = r => r ? (r.won ? `🏆 踏破（${r.turns}ターン）` : `B${r.depth}F`) : '未挑戦';
 
 function showTitle() {
   const saved = loadSave();
   const btns = [];
-  if (saved) btns.push([`続きから（B${saved.depth}F）`, () => { S = saved; computeFov(); updateHud(); }, true]);
-  btns.push(['はじめから', () => { newGame(); updateHud(); }, !saved]);
-  showOverlay('灯火の迷宮', HELP + bestHtml(), btns);
+  if (saved) btns.push([`続きから（B${saved.depth}F${saved.mode === 'daily' ? '・今日の迷宮' : ''}）`, () => resume(saved), true]);
+  btns.push(['冒険に出る', () => chooseClass('normal'), !saved]);
+  btns.push([`📅 今日の迷宮（${recStr(META.daily[todayStr()])}）`, () => chooseClass('daily')]);
+  btns.push([`✨ 強化（欠片 ${META.shards}）`, showUpgrades]);
+  btns.push(['📖 図鑑・実績', showCollection]);
+  btns.push(['遊び方', () => showOverlay('遊び方', HELP, [['もどる', showTitle, true]])]);
+  showOverlay('灯火の迷宮', `<p class="center">灯りが尽きる前に、迷宮の底へ。</p>${bestHtml()}`, btns);
+}
+
+function resume(saved) {
+  S = saved;
+  rngState = typeof S.rng === 'number' ? S.rng : (Math.random() * 4294967296) >>> 0;
+  if (!S.mode) S.mode = 'normal';
+  computeFov(); updateHud();
+}
+
+function chooseClass(mode) {
+  const daily = mode === 'daily';
+  const warn = loadSave() ? '<p class="center" style="color:#ffd36e">※ 進行中の冒険は消えます</p>' : '';
+  const intro = daily
+    ? `<p>今日（${todayStr()}）だけの迷宮。地形・敵・アイテムの配置は全員共通で、何度でも挑戦できる。</p><p class="center">今日の記録: ${recStr(META.daily[todayStr()])}</p>`
+    : '';
+  const body = intro + Object.values(CLASSES).map(c => `<p><b>${c.ch} ${c.name}</b>　HP${c.hp} 攻${c.atk} 防${c.def} 灯${c.oil}<br>${c.desc}</p>`).join('') + warn;
+  const btns = Object.entries(CLASSES).map(([k, c]) => [`${c.ch} ${c.name}で始める`, () => { newGame(k, mode); updateHud(); }, false]);
+  btns.push(['もどる', showTitle]);
+  showOverlay(daily ? '今日の迷宮' : '職業を選ぶ', body, btns);
+}
+
+function showUpgrades() {
+  const body = `<p class="center">✨ 灯りの欠片: <b>${META.shards}</b></p><p>欠片は冒険の終わり（到達階・撃破数・踏破）と実績で手に入る。強化はすべての冒険（今日の迷宮も）に効く。</p>`;
+  const btns = Object.entries(UPGRADES).map(([k, u]) => {
+    const l = upLv(k), maxed = l >= u.max, cost = u.cost(l);
+    const dots = '●'.repeat(l) + '○'.repeat(u.max - l);
+    return [`${u.name} ${dots}　${u.desc}　${maxed ? '最大' : cost + '欠片'}`, () => {
+      if (!maxed && META.shards >= cost) { META.shards -= cost; META.upg[k] = l + 1; saveMeta(); }
+      showUpgrades();
+    }, false, maxed || META.shards < cost];
+  });
+  btns.push(['もどる', showTitle, true]);
+  showOverlay('強化', body, btns);
+}
+
+function showCollection() {
+  const mons = Object.entries(MONSTERS).map(([k, m]) => {
+    const n = META.kills[k] || 0;
+    return n ? `<span>${m.ch} ${m.name} ×${n}</span>` : '<span>❓ ？？？</span>';
+  }).join('');
+  const items = Object.entries(ITEMS).map(([k, it]) => {
+    const n = META.items[k] || 0;
+    return n ? `<span>${it.ch} ${it.name} ×${n}</span>` : '<span>❓ ？？？</span>';
+  }).join('');
+  const got = ACHS.filter(a => META.ach[a.id]).length;
+  const achs = ACHS.map(a => `<div>${META.ach[a.id] ? '🏅' : '⬜'} <b>${a.name}</b><br><small>${a.desc}</small></div>`).join('');
+  const body = `<h3>敵の図鑑（${Object.keys(MONSTERS).filter(k => META.kills[k]).length}/${Object.keys(MONSTERS).length}）</h3><div class="legend">${mons}</div>
+<h3>アイテム（${Object.keys(ITEMS).filter(k => META.items[k]).length}/${Object.keys(ITEMS).length}）</h3><div class="legend">${items}</div>
+<h3>実績（${got}/${ACHS.length}）</h3><div class="achs">${achs}</div>
+<p class="center"><small>累計撃破 ${META.totalKills} / 冒険 ${META.runs}回 / 欠片累計 ${META.totalShards}</small></p>`;
+  showOverlay('図鑑・実績', body, [['もどる', showTitle, true]]);
 }
 
 function showEnd() {
   const p = S.p;
-  const html = S.won
-    ? `<p class="center">🏆 迷宮を踏破した！</p><p class="center">${S.turns}ターン / Lv${p.lv} / 撃破${S.kills}</p>`
-    : `<p class="center">B${S.depth}Fで${S.killer || '力尽き'}に倒れた……</p><p class="center">${S.turns}ターン / Lv${p.lv} / 撃破${S.kills}</p>`;
-  showOverlay(S.won ? '踏破！' : 'ゲームオーバー', html + bestHtml(), [['もう一度', () => { newGame(); updateHud(); }, true]]);
+  const mode = S.mode === 'daily' ? '📅 今日の迷宮 ' : '';
+  const head = S.won
+    ? `<p class="center">🏆 ${mode}迷宮を踏破した！</p>`
+    : `<p class="center">${mode}B${S.depth}Fで${S.killer || '力尽き'}に倒れた……</p>`;
+  const ach = (S.newAch || []).map(id => ACHS.find(a => a.id === id)).map(a => `<div>🏅 ${a.name}</div>`).join('');
+  const html = head
+    + `<p class="center">${cls().ch}${cls().name} / ${S.turns}ターン / Lv${p.lv} / 撃破${S.kills}</p>`
+    + `<p class="center">✨ 灯りの欠片 +${S.earned || 0}（所持 ${META.shards}）</p>`
+    + (ach ? `<div class="center">${ach}</div>` : '')
+    + (S.mode === 'daily' ? `<p class="center">今日の記録: ${recStr(META.daily[S.date])}</p>` : bestHtml());
+  const again = CLASSES[S.cls] ? S.cls : 'warrior', mode2 = S.mode === 'daily' && S.date === todayStr() ? 'daily' : 'normal';
+  showOverlay(S.won ? '踏破！' : 'ゲームオーバー', html, [
+    ['同じ職業でもう一度', () => { newGame(again, mode2); updateHud(); }, true],
+    [`✨ 強化（欠片 ${META.shards}）`, showUpgrades],
+    ['タイトルへ', showTitle],
+  ]);
 }
 
 $('menuBtn').addEventListener('click', () => {
   if (!S || S.over) return;
-  showOverlay('メニュー', HELP, [['続ける', () => {}, true], ['あきらめて最初から', () => { newGame(); updateHud(); }]]);
+  showOverlay('メニュー', HELP, [['続ける', () => {}, true], ['あきらめてタイトルへ', () => { S.over = true; save(); S = null; showTitle(); }]]);
 });
 $('potionBtn').addEventListener('click', usePotion);
 $('bombBtn').addEventListener('click', useBomb);

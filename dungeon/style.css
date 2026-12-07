@@ -50,3 +50,9 @@ html, body {
 #ovBody .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; font-size: 13px; }
 #ovButtons { display: flex; flex-direction: column; gap: 10px; }
 .panel button.primary { background: #6b4a1c; border-color: #b07a2e; }
+.panel { max-height: calc(100% - 10px); overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+#overlay { touch-action: pan-y; }
+.panel h3 { font-size: 15px; color: #ffcf6e; margin: 14px 0 6px; }
+.achs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; font-size: 13px; line-height: 1.4; }
+.achs small { color: #9a917f; }
+.panel button:disabled { opacity: .4; }
