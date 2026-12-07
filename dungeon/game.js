@@ -31,6 +31,11 @@ const MONSTERS = {
   skel:  { name: '骨の兵士',   ch: '💀', hp: 13, atk: 5,  def: 2, xp: 7,  min: 4, max: 999 },
   ghost: { name: 'さまよう灯', ch: '👻', hp: 9,  atk: 6,  def: 1, xp: 8,  min: 5, max: 999, phase: true },
   golem: { name: '石くれ',     ch: '🗿', hp: 24, atk: 8,  def: 4, xp: 12, min: 7, max: 999, slow: true },
+  frog:  { name: '毒吐きガエル', ch: '🐸', hp: 8,  atk: 3,  def: 0, xp: 6,  min: 2, max: 999, ranged: 3, poison: true },
+  moth:  { name: '眠り蛾',     ch: '🦋', hp: 7,  atk: 3,  def: 0, xp: 6,  min: 3, max: 999, erratic: true, sleepHit: true },
+  imp:   { name: '火吹き小鬼', ch: '👺', hp: 10, atk: 5,  def: 1, xp: 9,  min: 4, max: 999, ranged: 4 },
+  shroom:{ name: '惑わし茸',   ch: '🍄', hp: 12, atk: 4,  def: 1, xp: 7,  min: 4, max: 999, slow: true, confHit: true },
+  lizard:{ name: '雷トカゲ',   ch: '🦎', hp: 11, atk: 5,  def: 1, xp: 9,  min: 6, max: 999, paraHit: true },
   shade: { name: '深層の影',   ch: '🌑', hp: 22, atk: 10, def: 3, xp: 16, min: 11, max: 999, phase: true },
   wyrm:  { name: '炎の竜',     ch: '🐉', hp: 45, atk: 13, def: 5, xp: 28, min: 13, max: 999, slow: true },
   spider:{ name: '灯喰らい',   ch: '🕷️', hp: 45, atk: 7,  def: 2, xp: 30, mid: true, drain: 12 },
@@ -45,12 +50,14 @@ const ITEMS = {
   shield: { ch: '🛡️', name: '盾のかけら' },
   scroll: { ch: '📜', name: '地図の巻物' },
   bomb:   { ch: '💣', name: '爆弾' },
+  star:   { ch: '⭐', name: '投げ星' },
 };
 
 // 装備品（武器・防具・装飾品 各1つ）。min: 出始める階
 const EQUIPS = {
   dagger:  { slot: 'weapon', name: '錆びた短剣', ch: '🔪', atk: 1, min: 1 },
   sword2:  { slot: 'weapon', name: '鋼の剣',     ch: '⚔️', atk: 3, min: 3 },
+  bow:     { slot: 'weapon', name: '狩人の弓',   ch: '🏹', atk: 1, ranged: 1, min: 2 },
   spear:   { slot: 'weapon', name: '灯火の槍',   ch: '🔱', atk: 3, light: 1, min: 5 },
   axe:     { slot: 'weapon', name: '大斧',       ch: '🪓', atk: 6, def: -1, min: 7 },
   leather: { slot: 'armor',  name: '革の鎧',     ch: '🦺', def: 1, min: 1 },
@@ -74,6 +81,7 @@ function equipDesc(id) {
   if (e.oilSave) t.push('灯油の減り半分');
   if (e.vamp) t.push(`倒すとHP+${e.vamp}`);
   if (e.crit) t.push(`会心+${Math.round(e.crit * 100)}%`);
+  if (e.ranged) t.push('🎯で何度でも矢を射る');
   return t.join('・');
 }
 
@@ -89,6 +97,7 @@ const RULES = {
 const TRAPS = {
   spike: { name: 'トゲの罠',   ch: '📍', desc: '3＋階数÷2のダメージ' },
   gas:   { name: '毒ガスの罠', ch: '☁️', desc: '毒（5ターン、毎ターン1ダメージ）' },
+  sleep: { name: '眠りガスの罠', ch: '💤', desc: '睡眠（4ターン動けない。攻撃されると目が覚める）' },
   alarm: { name: '警報の罠',   ch: '🔔', desc: 'この階の敵がすべて目を覚まし、さらに2体湧く' },
   pit:   { name: '落とし穴',   ch: '🕳️', desc: '3ダメージを受けて下の階に落ちる' },
 };
@@ -156,7 +165,54 @@ const hasSkill = id => !!(S && S.p.skills && S.p.skills.includes(id));
 
 // ---------- meta (runs をまたいで残るデータ) ----------
 const META_KEY = 'tomoshibi-meta-v1';
-function defaultMeta() { return { shards: 0, totalShards: 0, upg: {}, kills: {}, items: {}, ach: {}, daily: {}, totalKills: 0, runs: 0 }; }
+// ---------- 効果音と振動 ----------
+let actx = null;
+function audio() {
+  if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
+  if (actx.state === 'suspended') actx.resume();
+  return actx;
+}
+// [波形, 開始Hz, 終了Hz, 長さ秒, 音量, 遅れ秒]
+const SOUNDS = {
+  hit:    [['square', 260, 120, 0.07, 0.08]],
+  hurt:   [['sawtooth', 180, 60, 0.16, 0.1]],
+  kill:   [['triangle', 440, 880, 0.12, 0.1]],
+  pick:   [['sine', 660, 990, 0.08, 0.08]],
+  level:  [['triangle', 523, 523, 0.1, 0.1], ['triangle', 659, 659, 0.1, 0.1, 0.1], ['triangle', 784, 784, 0.2, 0.1, 0.2]],
+  stairs: [['sine', 420, 180, 0.35, 0.08]],
+  boom:   [['noise', 0, 0, 0.45, 0.25]],
+  skill:  [['sine', 300, 900, 0.15, 0.08]],
+  trap:   [['square', 320, 70, 0.22, 0.1]],
+  miss:   [['sine', 900, 650, 0.05, 0.04]],
+  shoot:  [['triangle', 1000, 300, 0.1, 0.07]],
+  status: [['sine', 500, 250, 0.25, 0.07], ['sine', 480, 240, 0.25, 0.05, 0.12]],
+};
+function sfx(name) {
+  if (META.settings && META.settings.sound === false) return;
+  const a = audio(); if (!a) return;
+  const t0 = a.currentTime;
+  for (const [type, f0, f1, dur, vol, delay = 0] of SOUNDS[name]) {
+    const t = t0 + delay, g = a.createGain();
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    g.connect(a.destination);
+    if (type === 'noise') {
+      const buf = a.createBuffer(1, Math.floor(a.sampleRate * dur), a.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const src = a.createBufferSource(); src.buffer = buf; src.connect(g); src.start(t);
+    } else {
+      const o = a.createOscillator(); o.type = type;
+      o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+      o.connect(g); o.start(t); o.stop(t + dur);
+    }
+  }
+}
+function vibe(pattern) {
+  if (META.settings && META.settings.vibe === false) return;
+  try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {}
+}
+['touchstart', 'mousedown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (!META.settings || META.settings.sound !== false) audio(); }, { once: true, passive: true }));
+
+function defaultMeta() { return { settings: { sound: true, vibe: true }, shards: 0, totalShards: 0, upg: {}, kills: {}, items: {}, ach: {}, daily: {}, totalKills: 0, runs: 0 }; }
 function loadMeta() {
   try { const m = JSON.parse(localStorage.getItem(META_KEY)); if (m) return Object.assign(defaultMeta(), m); } catch (e) {}
   return defaultMeta();
@@ -317,7 +373,7 @@ function newFloor(depth) {
   }
   const loot = ['oil'];
   if (depth % 2 === 1) loot.push('potion');
-  const pool = ['potion', 'potion', 'oil', 'sword', 'shield', 'scroll', 'bomb', 'bomb'];
+  const pool = ['potion', 'potion', 'oil', 'sword', 'shield', 'scroll', 'bomb', 'bomb', 'star', 'star'];
   const extra = ri(2, 3);
   for (let i = 0; i < extra + (S.rule === 'treasure' ? 3 : 0); i++) loot.push(pick(pool));
   if (S.rule === 'treasure' || rnd() < 0.4) loot.push('equip');
@@ -489,8 +545,18 @@ const pDef = () => S.p.def + eqStat('def');
 
 function dmgCalc(atk, def) { return Math.max(1, atk - def + ri(-1, 1)); }
 
+// 麻痺・睡眠中は行動できず、ターンだけ進む
+function incapacitated() {
+  const p = S.p;
+  if (p.para > 0) { log('体がしびれて動けない……'); endTurn(); return true; }
+  if (p.sleep > 0) { log('ぐっすり眠っている……'); endTurn(); return true; }
+  return false;
+}
+
 function playerAct(dx, dy) {
   if (!S || S.over || busy) return false;
+  if (incapacitated()) return true;
+  if (S.p.conf > 0 && rnd() < 0.5) { [dx, dy] = pick(DIRS); log('混乱してよろめいた。'); }
   const p = S.p, tx = p.x + dx, ty = p.y + dy;
   const e = enemyAt(tx, ty);
   S.lastDir = [dx, dy];
@@ -518,10 +584,11 @@ function stepOn(x, y) {
   if (!t || t.found) return;
   S.traps.splice(S.traps.indexOf(t), 1);
   const p = S.p, tr = TRAPS[t.kind];
-  log(`${tr.ch} ${tr.name}を踏んだ！`, 'bad');
+  log(`${tr.ch} ${tr.name}を踏んだ！`, 'bad'); sfx('trap'); vibe(60);
   switch (t.kind) {
     case 'spike': hurtPlayer(3 + Math.floor(S.depth / 2), tr.name); break;
     case 'gas': p.poison = Math.max(p.poison, 5); log('毒に冒された。', 'bad'); break;
+    case 'sleep': p.sleep = 4; log('強い眠気に襲われた……', 'bad'); break;
     case 'alarm':
       for (const e of S.enemies) e.awake = true;
       spawnWanderer(); spawnWanderer();
@@ -535,7 +602,7 @@ function playerHit(e, mult, canCrit) {
   let color = '#ffd36e';
   if (canCrit && rnd() < (hasSkill('crit') ? 0.2 : 0) + eqStat('crit')) { d *= 2; color = '#ff9f43'; }
   e.hp -= d; e.awake = true;
-  popup(e.x, e.y, `-${d}`, color); flash(e);
+  popup(e.x, e.y, `-${d}`, color); flash(e); sfx('hit');
   if (e.hp <= 0) killEnemy(e);
   return d;
 }
@@ -568,7 +635,7 @@ function killEnemy(e) {
   }
   const vamp = (hasSkill('vampire') ? 3 : 0) + eqStat('vamp');
   if (vamp) { const h = Math.min(vamp, S.p.maxHp - S.p.hp); if (h > 0) { S.p.hp += h; popup(S.p.x, S.p.y, `+${h}`, '#8fe388'); } }
-  log(`${m.name}を倒した。(+${m.xp}経験)`);
+  log(`${m.name}を倒した。(+${m.xp}経験)`); sfx('kill');
   gainXp(m.xp);
 }
 
@@ -584,13 +651,14 @@ function gainXp(n) {
     if (p.lv >= 8) unlock('lv8');
     S.picks = (S.picks || 0) + 1;
     log(`レベル${p.lv}に上がった！ 灯油+${addOil}、灯りも強くなった。`, 'good');
-    popup(p.x, p.y, 'LEVEL UP', '#8fe388');
+    popup(p.x, p.y, 'LEVEL UP', '#8fe388'); sfx('level'); vibe([30, 40, 30]);
     popups.push({ x: p.x, y: p.y + 0.45, text: `🪔+${addOil}`, color: '#ffd36e', t: -0.15 });
   }
 }
 
 function pickUp(it) {
   const p = S.p;
+  sfx('pick');
   if (it.kind === 'equip') { offerEquip(it); return; }
   S.items.splice(S.items.indexOf(it), 1);
   META.items[it.kind] = (META.items[it.kind] || 0) + 1; saveMeta();
@@ -598,6 +666,7 @@ function pickUp(it) {
   switch (it.kind) {
     case 'potion': p.potions++; log('回復薬を拾った。'); break;
     case 'bomb': p.bombs++; log('爆弾を拾った。'); break;
+    case 'star': p.stars = (p.stars || 0) + 3; log('投げ星を3つ拾った。🎯ボタンで近くの敵に投げられる。'); break;
     case 'oil': p.oils = (p.oils || 0) + 1; log('灯油を拾った。🪔ボタンで好きなときに注ぎ足せる。', 'good'); break;
     case 'sword': p.atk++; log('剣のかけらで武器を鍛えた。攻撃+1', 'good'); break;
     case 'shield': p.def++; log('盾のかけらで守りを固めた。防御+1', 'good'); break;
@@ -680,6 +749,7 @@ function endTurn() {
     hurtPlayer(1, '闇');
   }
   if (p.poison > 0) { p.poison--; hurtPlayer(1, '毒'); }
+  for (const k of ['para', 'conf', 'sleep']) if (p[k] > 0) { p[k]--; if (!p[k]) log({ para: 'しびれが取れた。', conf: '頭がはっきりした。', sleep: '目が覚めた。' }[k]); }
   if (S.over) return afterTurn();
 
   if (tile(p.x, p.y) === STAIRS || S.fall) {
@@ -723,6 +793,7 @@ function useSkill(id) {
   if (!S || S.over || busy || !hasSkill(id)) return;
   const p = S.p, sk = SKILLS[id];
   if (sk.type !== 'active' || (p.cd[id] || 0) > 0) return;
+  if (incapacitated()) return;
   const near = r => S.enemies.filter(e => Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) <= r);
   let ok = true;
   switch (id) {
@@ -768,7 +839,7 @@ function useSkill(id) {
       if (p.oil < 15) { log('灯油が足りない。'); ok = false; break; }
       p.oil -= 15;
       const h = Math.min(p.maxHp - p.hp, Math.ceil(p.maxHp * 0.4));
-      p.hp += h; p.poison = 0;
+      p.hp += h; p.poison = 0; p.conf = 0;
       popup(p.x, p.y, `+${h}`, '#8fe388'); log(`癒しの灯でHPが${h}回復した。`, 'good');
       break;
     }
@@ -791,6 +862,7 @@ function useSkill(id) {
   }
   if (!ok) { updateHud(); return; }
   p.cd[id] = sk.cd + 1; // このターンの終わりに1減るので+1
+  sfx('skill');
   if (S.over) { afterTurn(); return; }
   endTurn();
 }
@@ -830,7 +902,8 @@ function showSkillPick() {
 function hurtPlayer(d, src) {
   const p = S.p;
   p.hp -= d;
-  popup(p.x, p.y, `-${d}`, '#ff6b6b'); flash(p);
+  popup(p.x, p.y, `-${d}`, '#ff6b6b'); flash(p); sfx('hurt'); vibe(35);
+  if (p.sleep > 0 && p.hp > 0) { p.sleep = 0; log('痛みで目が覚めた！'); }
   if (p.hp <= 0 && !S.over) { p.hp = 0; S.over = true; S.killer = src; log(`${src}に倒れた……`, 'bad'); }
 }
 
@@ -861,6 +934,7 @@ function enemiesAct() {
       }
     }
     if (md === 1) { enemyAttack(e); continue; }
+    if (m.ranged && md <= m.ranged && visible(e.x, e.y) && los(e.x, e.y, p.x, p.y) && rnd() < 0.6) { enemyAttack(e, true); continue; }
     if (m.erratic && rnd() < 0.4) { wander(e); continue; }
     let best = null, bd = 1e9;
     for (const [dx, dy] of DIRS) {
@@ -882,19 +956,48 @@ function wander(e) {
   if (walkable(nx, ny) && !enemyAt(nx, ny) && !(nx === S.p.x && ny === S.p.y)) { e.x = nx; e.y = ny; }
 }
 
-function enemyAttack(e) {
+let shots = []; // 飛んでいく矢・投げ星・火の玉の演出
+function shotFx(x0, y0, x1, y1, ch) { shots.push({ x0, y0, x1, y1, ch, t: 0 }); }
+
+// 遠距離攻撃: 弓（何度でも）か投げ星（1つ消費）。見えている一番近い敵を狙う
+function nearestTarget(range) {
+  const p = S.p;
+  return S.enemies
+    .filter(e => visible(e.x, e.y) && Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) <= range && los(p.x, p.y, e.x, e.y))
+    .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+}
+function fire() {
+  if (!S || S.over || busy) return;
+  const p = S.p, bow = eqStat('ranged') > 0;
+  if (!bow && !(p.stars > 0)) return;
+  const t = nearestTarget(6);
+  if (!t) { log('狙える敵が見えない。'); return; }
+  if (incapacitated()) return;
+  shotFx(p.x, p.y, t.x, t.y, bow ? '➶' : '⭐'); sfx('shoot');
+  if (bow) { log(`${MONSTERS[t.kind].name}に矢を放った。`); playerHit(t, 1, true); }
+  else { p.stars--; log(`${MONSTERS[t.kind].name}に投げ星を投げた。`); playerHit(t, 1.6, true); }
+  if (S.over) { afterTurn(); return; }
+  endTurn();
+}
+
+function enemyAttack(e, ranged) {
   const m = MONSTERS[e.kind], p = S.p;
-  if (rnd() < (cls().dodge || 0.1) + eqStat('dodge')) { log(`${m.name}の攻撃をかわした。`); popup(p.x, p.y, 'miss', '#aaa'); return; }
-  const d = dmgCalc(e.atk, pDef());
-  bump(e, Math.sign(p.x - e.x), Math.sign(p.y - e.y));
-  log(`${m.name}の攻撃！ ${d}のダメージ。`, 'bad');
+  if (ranged) { shotFx(e.x, e.y, p.x, p.y, m.poison ? '🟢' : '🔥'); sfx('shoot'); }
+  if (rnd() < (cls().dodge || 0.1) + eqStat('dodge')) { log(`${m.name}の攻撃をかわした。`); popup(p.x, p.y, 'miss', '#aaa'); sfx('miss'); return; }
+  const d = dmgCalc(e.atk - (ranged ? 1 : 0), pDef());
+  if (!ranged) bump(e, Math.sign(p.x - e.x), Math.sign(p.y - e.y));
+  log(ranged ? `${m.name}が${m.poison ? '毒液' : '火の玉'}を吐いた！ ${d}のダメージ。` : `${m.name}の攻撃！ ${d}のダメージ。`, 'bad');
   hurtPlayer(d, m.name);
   if (m.poison && rnd() < 0.5) { p.poison = 4; log('毒を受けた！', 'bad'); }
+  if (m.sleepHit && !p.sleep && rnd() < 0.3) { p.sleep = 3; log('鱗粉を浴びて眠ってしまった……', 'bad'); sfx('status'); }
+  if (m.confHit && rnd() < 0.4) { p.conf = 4; log('胞子を吸って混乱した！', 'bad'); sfx('status'); }
+  if (m.paraHit && rnd() < 0.3) { p.para = 2; log('電撃で体がしびれた！', 'bad'); sfx('status'); vibe([20, 20, 20]); }
   if (m.drain && p.oil > 0) { const o = Math.min(p.oil, m.drain); p.oil -= o; log(`${m.name}に灯油を${o}吸われた！`, 'bad'); }
 }
 
 function useOil() {
   if (!S || S.over || busy || !(S.p.oils > 0)) return;
+  if (incapacitated()) return;
   const p = S.p;
   if (p.oil >= p.maxOil) { log('ランタンはもう満タンだ。'); return; }
   p.oils--;
@@ -907,10 +1010,11 @@ function useOil() {
 
 function usePotion() {
   if (!S || S.over || busy || S.p.potions <= 0) return;
+  if (incapacitated()) return;
   const p = S.p;
   p.potions--; S.usedPotion = true;
   const h = Math.min(p.maxHp - p.hp, 12 + Math.floor(p.maxHp * 0.3));
-  p.hp += h; p.poison = 0;
+  p.hp += h; p.poison = 0; p.para = 0; p.conf = 0;
   popup(p.x, p.y, `+${h}`, '#8fe388');
   log(`回復薬を飲んだ。HPが${h}回復した。`, 'good');
   endTurn();
@@ -918,9 +1022,10 @@ function usePotion() {
 
 function useBomb() {
   if (!S || S.over || busy || S.p.bombs <= 0) return;
+  if (incapacitated()) return;
   const p = S.p;
   p.bombs--;
-  explosion = { x: p.x, y: p.y, t: 0 };
+  explosion = { x: p.x, y: p.y, t: 0 }; sfx('boom'); vibe(90);
   let hit = 0; S.bombKills = 0;
   for (const e of S.enemies.slice()) {
     if (Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) <= 2) {
@@ -1093,6 +1198,13 @@ function frame(now) {
   }
   // popups
   ctx.font = `bold ${Math.round(ts * 0.42)}px sans-serif`; ctx.textAlign = 'center';
+  shots = shots.filter(sh => (sh.t += dt) < 0.22);
+  for (const sh of shots) {
+    const k = sh.t / 0.22;
+    const x = sh.x0 + (sh.x1 - sh.x0) * k, y = sh.y0 + (sh.y1 - sh.y0) * k;
+    drawEmoji(sh.ch, (x + 0.5 - camX) * ts, (y + 0.5 - camY) * ts, ts * 0.45);
+  }
+  ctx.font = `bold ${Math.round(ts * 0.42)}px sans-serif`; ctx.textAlign = 'center';
   popups = popups.filter(pu => (pu.t += dt) < 0.8);
   for (const pu of popups) {
     const sx = (pu.x + 0.5 - camX) * ts, sy = (pu.y + 0.2 - camY) * ts - pu.t * ts * 0.8;
@@ -1116,12 +1228,15 @@ function updateHud() {
   const p = S.p;
   $('floor').textContent = `B${S.depth}F${S.rule ? ' ' + RULES[S.rule].ch : ''}${S.mode === 'daily' ? ' 📅' : ''}${S.won ? ' 🏆' : ''}`;
   $('lv').textContent = `${cls().ch}Lv${p.lv}`;
-  $('stats').textContent = `攻${pAtk()} 防${pDef()}${p.poison ? ' ☠毒' : ''}`;
+  $('stats').textContent = `攻${pAtk()} 防${pDef()}${p.poison ? ' ☠毒' : ''}${p.para ? ' ⚡麻痺' : ''}${p.conf ? ' 💫混乱' : ''}${p.sleep ? ' 💤睡眠' : ''}`;
   $('hpFill').style.width = `${(p.hp / p.maxHp) * 100}%`;
   $('hpText').textContent = `${p.hp}/${p.maxHp}`;
   $('oilFill').style.width = `${(p.oil / p.maxOil) * 100}%`;
   $('oilText').textContent = `${p.oil}`;
   renderSkills();
+  const bow = eqStat('ranged') > 0;
+  $('fireBtn').innerHTML = bow ? '🏹 <b>∞</b>' : `🎯 <b>${p.stars || 0}</b>`;
+  $('fireBtn').disabled = !bow && !(p.stars > 0);
   $('potionN').textContent = p.potions; $('bombN').textContent = p.bombs; $('oilN').textContent = p.oils || 0;
   $('potionBtn').disabled = p.potions <= 0; $('bombBtn').disabled = p.bombs <= 0; $('oilBtn').disabled = !(p.oils > 0);
   const colors = { good: '#9be38f', bad: '#ff8a7a', warn: '#ffd36e' };
@@ -1164,6 +1279,25 @@ function showOverlay(title, html, buttons) {
 function hideOverlay() { $('overlay').classList.remove('show'); busy = false; }
 
 
+function showSettings() {
+  META.settings = Object.assign({ sound: true, vibe: true }, META.settings);
+  const st = META.settings;
+  showOverlay('設定', `<p>効果音：${st.sound ? 'オン' : 'オフ'}<br>振動：${st.vibe ? 'オン' : 'オフ'}</p><p><small>振動はAndroidなど対応している端末だけで動きます（iPhoneのブラウザは非対応）。</small></p>`, [
+    [`効果音を${st.sound ? 'オフ' : 'オン'}にする`, () => { st.sound = !st.sound; saveMeta(); if (st.sound) { audio(); sfx('pick'); } showSettings(); }],
+    [`振動を${st.vibe ? 'オフ' : 'オン'}にする`, () => { st.vibe = !st.vibe; saveMeta(); vibe(50); showSettings(); }],
+    ['もどる', showTitle, true],
+  ]);
+}
+
+function monTraits(m) {
+  const t = [];
+  if (m.erratic) t.push('ふらふら動く'); if (m.phase) t.push('壁をすり抜ける'); if (m.slow) t.push('2ターンに1回動く');
+  if (m.poison) t.push('毒'); if (m.ranged) t.push(`${m.ranged}マス先から遠距離攻撃`);
+  if (m.sleepHit) t.push('攻撃で眠らせる'); if (m.confHit) t.push('攻撃で混乱させる'); if (m.paraHit) t.push('攻撃で麻痺させる');
+  if (m.drain) t.push('灯油を吸う'); if (m.boss) t.push('眷属を呼ぶ・10階ごと'); if (m.mid) t.push('5階ごとの番人');
+  return t.join('・');
+}
+
 function showRules(back) {
   const sk = t => Object.values(SKILLS).filter(s => s.type === t).map(s => `<li>${s.ch} <b>${s.name}</b>${s.cd ? `（${s.cd}ターンごと）` : ''}：${s.desc}</li>`).join('');
   const eqs = slot => Object.values(EQUIPS).filter(e => e.slot === slot).map(e => `<li>${e.ch} ${e.name}：${equipDesc(Object.keys(EQUIPS).find(k => EQUIPS[k] === e))}（B${e.min}F〜）</li>`).join('');
@@ -1191,12 +1325,26 @@ function showRules(back) {
 <p><b>使う技</b>（画面下のボタン。使うと数ターン使えない）</p><ul>${sk('active')}</ul>
 <p><b>常に効く技</b></p><ul>${sk('passive')}</ul>
 <p>突進は最後に動いた方向へ進む。</p>
+<h3>状態異常</h3>
+<ul><li>☠ 毒：毎ターン1ダメージ</li>
+<li>⚡ 麻痺：数ターン何もできない（ボタンを押してもターンが進むだけ）</li>
+<li>💫 混乱：移動の半分が勝手な方向になる</li>
+<li>💤 睡眠：数ターン何もできない。攻撃されると目が覚める</li>
+<li>回復薬はすべて治す。癒しの灯は毒と混乱を治す。時間がたっても治る</li></ul>
+<h3>遠距離攻撃</h3>
+<ul><li>🎯ボタン：見えている一番近い敵（6マス以内・壁ごしは不可）を狙う</li>
+<li>⭐ 投げ星：1回で1つ使う。攻撃力×1.6のダメージ（拾うと3つ）</li>
+<li>🏹 狩人の弓を装備すると、🎯が🏹になり何度でも矢を射てる（攻撃力×1）</li>
+<li>🐸👺 のように離れた場所から撃ってくる敵もいる。灯りの外からは撃ってこない</li></ul>
+<h3>敵</h3>
+<ul>${Object.values(MONSTERS).map(m => `<li>${m.ch} ${m.name}：${monTraits(m) || '特徴なし'}${m.min ? `（B${m.min}F〜）` : ''}</li>`).join('')}</ul>
 <h3>アイテム</h3>
 <ul><li>🧪 回復薬：HPを12＋最大HPの30%回復、毒も治る</li>
 <li>💣 爆弾：自分の周囲2マス（5×5）の敵全員に10＋階数×2のダメージ。自分は無傷</li>
 <li>🪔 灯油：拾うと持ち物に入る。画面下の🪔ボタンで好きなときに使い、灯油+60（最大量まで。満タンのときは使えない）</li>
 <li>📜 地図の巻物：その階の地図がわかる</li>
-<li>🗡️ 剣のかけら：攻撃+1　🛡️ 盾のかけら：防御+1</li></ul>
+<li>🗡️ 剣のかけら：攻撃+1　🛡️ 盾のかけら：防御+1</li>
+<li>⭐ 投げ星：🎯ボタンで投げる（上の「遠距離攻撃」参照）</li></ul>
 <h3>装備品</h3>
 <p>武器・防具・装飾品を1つずつ装備できる（青く光るアイテム）。空きがあれば自動で装備し、すでに装備していれば持ち替えるか選べる。置いていった装備は床に残る。</p>
 <p><b>武器</b></p><ul>${eqs('weapon')}</ul><p><b>防具</b></p><ul>${eqs('armor')}</ul><p><b>装飾品</b></p><ul>${eqs('charm')}</ul>
@@ -1221,7 +1369,9 @@ ${Object.values(TRAPS).map(t => `<li>${t.ch} ${t.name}：${t.desc}</li>`).join('
 <h3>記録</h3>
 <p>評価は「踏破したか」→「到達した階」の順。図鑑には倒した敵・拾ったアイテム・装備品が記録される。</p>
 <h3>保存</h3>
-<p>1ターンごとに自動保存。アプリを閉じても「続きから」で再開できる。</p>`;
+<p>1ターンごとに自動で保存される。アプリを閉じたりスマホを切っても、タイトルの「続きから」でその階のその場所から再開できる。メニューの「💾 中断してタイトルへ」でもいつでも中断できる。「あきらめて」を選ぶとその冒険は消える。</p>
+<h3>効果音と振動</h3>
+<p>タイトルの「⚙️ 設定」でオン・オフできる。振動は対応端末のみ。</p>`;
   showOverlay('遊び方・ルール解説', body, [['もどる', back, true]]);
 }
 
@@ -1240,6 +1390,7 @@ function showTitle() {
   btns.push([`📅 今日の迷宮（${recStr(META.daily[todayStr()])}）`, () => chooseClass('daily')]);
   btns.push([`✨ 強化（欠片 ${META.shards}）`, showUpgrades]);
   btns.push(['📖 図鑑・実績', showCollection]);
+  btns.push(['⚙️ 設定', showSettings]);
   btns.push(['📘 遊び方・ルール解説', () => showRules(showTitle)]);
   showOverlay('灯火の迷宮', `<p class="center">灯りが尽きる前に、迷宮の底へ。</p>${bestHtml()}`, btns);
 }
@@ -1335,7 +1486,7 @@ $('menuBtn').addEventListener('click', () => {
   const rule = S.rule ? `<p>${RULES[S.rule].ch} <b>${RULES[S.rule].name}</b>：${RULES[S.rule].desc}</p>` : '';
   const btns = [['続ける', () => {}, true], ['🗺️ 地図を見る', showMap], ['📘 ルール解説', () => showRules(() => {})]];
   if (S.won) btns.push(['🏆 帰還して冒険を終える', returnHome]);
-  showOverlay('メニュー', `<p class="center">B${S.depth}F / ${cls().ch}${cls().name} Lv${S.p.lv}</p>${rule}<h3>装備</h3>${eqHtml}` + (learned ? `<h3>覚えた技</h3>${learned}` : ''), btns.concat([['あきらめてタイトルへ', () => { S.over = true; save(); S = null; showTitle(); }]]));
+  showOverlay('メニュー', `<p class="center">B${S.depth}F / ${cls().ch}${cls().name} Lv${S.p.lv}</p>${rule}<h3>装備</h3>${eqHtml}` + (learned ? `<h3>覚えた技</h3>${learned}` : ''), btns.concat([['💾 中断してタイトルへ', () => { save(); S = null; showTitle(); }], ['あきらめてタイトルへ', () => { S.over = true; save(); S = null; showTitle(); }]]));
 });
 // 探索済みの地図（メニューから）
 function showMap() {
@@ -1358,6 +1509,7 @@ function showMap() {
 }
 $('potionBtn').addEventListener('click', usePotion);
 $('oilBtn').addEventListener('click', useOil);
+$('fireBtn').addEventListener('click', fire);
 $('bombBtn').addEventListener('click', useBomb);
 $('waitBtn').addEventListener('click', waitTurn);
 
@@ -1428,6 +1580,7 @@ window.addEventListener('keydown', e => {
   else if (e.key === ' ' || e.key === '.') { e.preventDefault(); waitTurn(); }
   else if (e.key === '1') usePotion();
   else if (e.key === '0' || e.key === 'o') useOil();
+  else if (e.key === 'f') fire();
   else if (e.key === '2') useBomb();
   else if (/^[3-8]$/.test(e.key) && S) { const act = (S.p.skills || []).filter(k => SKILLS[k].type === 'active'); const k = act[+e.key - 3]; if (k) useSkill(k); }
 });
