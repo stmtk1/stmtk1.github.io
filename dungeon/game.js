@@ -70,8 +70,28 @@ const ACHS = [
   { id: 'daily',         name: '今日の挑戦',     desc: 'デイリーダンジョンを1回終える' },
   { id: 'bestiary',      name: '迷宮の博物学者', desc: '図鑑の敵をすべて記録する' },
   { id: 'collector',     name: '収集家',         desc: 'すべての種類のアイテムを拾う' },
+  { id: 'skills5',       name: '技の探求者',     desc: '1回の冒険で技を5つ覚える' },
 ];
 const ACH_REWARD = 10;
+
+// ---------- 技 ----------
+// active: ボタンで使う（cd=再使用までのターン）／passive: 覚えた時点から常に効く
+const SKILLS = {
+  sweep:    { name: '薙ぎ払い',   ch: '🌀', type: 'active', cd: 6,  desc: '周囲8マスの敵すべてに攻撃' },
+  dash:     { name: '突進',       ch: '💨', type: 'active', cd: 7,  desc: '向いている方向へ最大4マス突き進み、ぶつかった敵に2倍ダメージ' },
+  fireball: { name: '火の玉',     ch: '🔥', type: 'active', cd: 5,  desc: '見えている一番近い敵に攻撃力×2の炎' },
+  flash:    { name: '閃光',       ch: '✨', type: 'active', cd: 12, desc: '見えている敵すべてを3ターン動けなくする' },
+  heal:     { name: '癒しの灯',   ch: '💚', type: 'active', cd: 14, desc: '灯油15を使ってHPを40%回復、毒も消す' },
+  quake:    { name: '地鳴り',     ch: '🪨', type: 'active', cd: 10, desc: '周囲2マスの敵にダメージ＋1ターン動けなくする' },
+  vampire:  { name: '吸命',       ch: '🩸', type: 'passive', desc: '敵を倒すたびにHPが3回復' },
+  thrift:   { name: '灯りの節約', ch: '🕯️', type: 'passive', desc: '灯油の減りが半分になる' },
+  iron:     { name: '鉄壁',       ch: '🛡️', type: 'passive', desc: '防御+2' },
+  might:    { name: '剛力',       ch: '💪', type: 'passive', desc: '攻撃+2' },
+  crit:     { name: '会心',       ch: '🎯', type: 'passive', desc: '通常攻撃の20%が2倍ダメージ' },
+  owl:      { name: '夜目',       ch: '🦉', type: 'passive', desc: '照らせる範囲+1マス' },
+};
+const START_SKILL = { warrior: 'sweep', thief: 'dash', mage: 'fireball' };
+const hasSkill = id => !!(S && S.p.skills && S.p.skills.includes(id));
 
 // ---------- meta (runs をまたいで残るデータ) ----------
 const META_KEY = 'tomoshibi-meta-v1';
@@ -163,8 +183,8 @@ function bfs(map, sx, sy, passAll) {
 function makeMonster(kind, x, y, depth) {
   const m = MONSTERS[kind];
   const bonus = m.boss ? 0 : Math.max(0, depth - m.min);
-  const hp = m.hp + Math.floor(bonus * 1.5);
-  return { kind, x, y, hp, maxHp: hp, atk: m.atk + (bonus >> 1), def: m.def + (bonus >> 2), awake: false, vx: x, vy: y };
+  const hp = m.boss ? m.hp : Math.round((m.hp + bonus * 2) * 1.25);
+  return { kind, x, y, hp, maxHp: hp, atk: m.atk + Math.round(bonus * 0.75), def: m.def + (bonus >> 2), awake: false, vx: x, vy: y };
 }
 
 function newFloor(depth) {
@@ -193,7 +213,7 @@ function newFloor(depth) {
   }
   const others = rooms.slice(1);
   const kinds = Object.keys(MONSTERS).filter(k => !MONSTERS[k].boss && depth >= MONSTERS[k].min && depth <= MONSTERS[k].max);
-  const nEnemies = 3 + Math.floor(depth * 0.8);
+  const nEnemies = 6 + depth;
   for (let i = 0; i < nEnemies; i++) {
     const p = freeIn(pick(others)); if (!p) continue;
     S.enemies.push(makeMonster(pick(kinds), p[0], p[1], depth));
@@ -223,9 +243,10 @@ function newGame(clsKey = 'warrior', mode = 'normal') {
   S = {
     p: { x: 0, y: 0, vx: 0, vy: 0, hp, maxHp: hp, atk: c.atk + upLv('atk'), def: c.def + upLv('def'), lv: 1, xp: 0, next: 8,
          oil, maxOil: Math.max(160, oil + 40), poison: 0, potions: c.potions + upLv('potion'), bombs: c.bombs },
-    cls: clsKey, mode, date: daily ? todayStr() : null,
+    cls: clsKey, mode, date: daily ? todayStr() : null, picks: 0,
     depth: 1, turns: 0, kills: 0, logs: [], over: false, won: false, usedPotion: false,
   };
+  S.p.skills = [START_SKILL[clsKey]]; S.p.cd = {}; S.lastDir = [0, 1];
   newFloor(1);
   log(daily ? `今日の迷宮（${S.date}）に挑む。` : '灯りが尽きる前に、迷宮の底へ。');
   META.runs++; saveMeta();
@@ -280,7 +301,7 @@ function lightRadius() {
   const o = S.p.oil;
   const base = o > 100 ? 5.5 : o > 50 ? 4.5 : o > 20 ? 3.5 : o > 0 ? 2.5 : 1.5;
   // レベルが上がるほどランタンの扱いがうまくなり、少し遠くまで照らせる（灯りが消えると効果なし）
-  const bonus = o > 0 ? Math.min(1.5, (S.p.lv - 1) * 0.25) + (cls().light || 0) : 0;
+  const bonus = o > 0 ? Math.min(1.5, (S.p.lv - 1) * 0.25) + (cls().light || 0) + (hasSkill('owl') ? 1 : 0) : 0;
   return base + bonus;
 }
 let vis = new Float32Array(W * H);
@@ -322,11 +343,9 @@ function playerAct(dx, dy) {
   if (!S || S.over || busy) return false;
   const p = S.p, tx = p.x + dx, ty = p.y + dy;
   const e = enemyAt(tx, ty);
+  S.lastDir = [dx, dy];
   if (e) {
-    const d = dmgCalc(p.atk, e.def);
-    e.hp -= d; e.awake = true;
-    popup(tx, ty, `-${d}`, '#ffd36e'); bump(p, dx, dy); flash(e);
-    if (e.hp <= 0) killEnemy(e);
+    playerHit(e, 1, true); bump(p, dx, dy);
   } else if (walkable(tx, ty)) {
     p.x = tx; p.y = ty;
     const it = S.items.find(i => i.x === tx && i.y === ty);
@@ -336,6 +355,16 @@ function playerAct(dx, dy) {
   }
   endTurn();
   return true;
+}
+
+function playerHit(e, mult, canCrit) {
+  let d = Math.round(dmgCalc(S.p.atk, e.def) * mult);
+  let color = '#ffd36e';
+  if (canCrit && hasSkill('crit') && rnd() < 0.2) { d *= 2; color = '#ff9f43'; }
+  e.hp -= d; e.awake = true;
+  popup(e.x, e.y, `-${d}`, color); flash(e);
+  if (e.hp <= 0) killEnemy(e);
+  return d;
 }
 
 function killEnemy(e) {
@@ -353,6 +382,7 @@ function killEnemy(e) {
     setTimeout(showEnd, 700);
     return;
   }
+  if (hasSkill('vampire')) { const h = Math.min(3, S.p.maxHp - S.p.hp); if (h > 0) { S.p.hp += h; popup(S.p.x, S.p.y, `+${h}`, '#8fe388'); } }
   log(`${m.name}を倒した。(+${m.xp}経験)`);
   gainXp(m.xp);
 }
@@ -360,13 +390,14 @@ function killEnemy(e) {
 function gainXp(n) {
   const p = S.p; p.xp += n;
   while (p.xp >= p.next) {
-    p.xp -= p.next; p.lv++; p.next = Math.floor(p.next * 1.45) + 2;
+    p.xp -= p.next; p.lv++; p.next = Math.floor(p.next * 1.6) + 3;
     p.maxHp += 6; p.hp = Math.min(p.maxHp, p.hp + 12); p.atk += 1;
     if (p.lv % 3 === 0) p.def += 1;
     // 灯りの最大量を増やし、残りの灯油もその場で補充する（上限で切り捨てない）
     const addOil = 40;
     p.oil += addOil; p.maxOil = Math.max(p.maxOil + 10, p.oil);
     if (p.lv >= 8) unlock('lv8');
+    S.picks = (S.picks || 0) + 1;
     log(`レベル${p.lv}に上がった！ 灯油+${addOil}、灯りも強くなった。`, 'good');
     popup(p.x, p.y, 'LEVEL UP', '#8fe388');
     popups.push({ x: p.x, y: p.y + 0.45, text: `🪔+${addOil}`, color: '#ffd36e', t: -0.15 });
@@ -393,8 +424,9 @@ function pickUp(it) {
 function endTurn() {
   const p = S.p;
   S.turns++;
+  if (p.cd) for (const k in p.cd) if (p.cd[k] > 0) p.cd[k]--;
   if (p.oil > 0) {
-    p.oil--;
+    if (!hasSkill('thrift') || S.turns % 2 === 0) p.oil--;
     if (p.oil === 20) log('灯りが弱くなってきた……', 'warn');
     if (p.oil === 0) log('灯りが消えた！ 闇が体を蝕む。', 'bad');
   } else if (S.turns % 4 === 0) {
@@ -409,6 +441,7 @@ function endTurn() {
     return afterTurn();
   }
   computeFov();
+  if (S.depth < MAX_FLOOR && S.turns % 20 === 0) spawnWanderer();
   enemiesAct();
   computeFov();
   afterTurn();
@@ -419,6 +452,120 @@ function afterTurn() {
   if (S.over) finishRun();
   save();
   updateHud();
+  if (!S.over && S.picks > 0 && !busy) setTimeout(showSkillPick, 250);
+}
+
+// 時間がたつと、見えない場所に敵が湧く
+function spawnWanderer() {
+  const kinds = Object.keys(MONSTERS).filter(k => !MONSTERS[k].boss && S.depth >= MONSTERS[k].min && S.depth <= MONSTERS[k].max);
+  for (let t = 0; t < 40; t++) {
+    const x = ri(1, W - 2), y = ri(1, H - 2);
+    if (S.map[idx(x, y)] !== FLOOR || visible(x, y) || enemyAt(x, y)) continue;
+    if (Math.abs(x - S.p.x) + Math.abs(y - S.p.y) < 8) continue;
+    S.enemies.push(makeMonster(pick(kinds), x, y, S.depth));
+    return;
+  }
+}
+
+// ---------- 技の実行 ----------
+function useSkill(id) {
+  if (!S || S.over || busy || !hasSkill(id)) return;
+  const p = S.p, sk = SKILLS[id];
+  if (sk.type !== 'active' || (p.cd[id] || 0) > 0) return;
+  const near = r => S.enemies.filter(e => Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) <= r);
+  let ok = true;
+  switch (id) {
+    case 'sweep': {
+      const t = near(1);
+      if (!t.length) { log('周りに敵がいない。'); ok = false; break; }
+      log(`薙ぎ払い！ ${t.length}体を斬った。`);
+      for (const e of t) if (S.enemies.includes(e)) playerHit(e, 1, true);
+      break;
+    }
+    case 'dash': {
+      const [dx, dy] = S.lastDir || [0, 1];
+      let moved = 0, hit = null;
+      for (let i = 0; i < 4; i++) {
+        const nx = p.x + dx, ny = p.y + dy;
+        const e = enemyAt(nx, ny);
+        if (e) { hit = e; break; }
+        if (!walkable(nx, ny)) break;
+        p.x = nx; p.y = ny; moved++;
+        const it = S.items.find(it => it.x === nx && it.y === ny);
+        if (it) pickUp(it);
+        if (tile(nx, ny) === STAIRS) break;
+      }
+      if (!moved && !hit) { log('その方向には突進できない。'); ok = false; break; }
+      if (hit) { log('突進！'); playerHit(hit, 2, false); bump(p, dx, dy); }
+      break;
+    }
+    case 'fireball': {
+      const t = S.enemies.filter(e => visible(e.x, e.y)).sort((a, b) => (Math.abs(a.x - p.x) + Math.abs(a.y - p.y)) - (Math.abs(b.x - p.x) + Math.abs(b.y - p.y)))[0];
+      if (!t) { log('狙える敵が見えない。'); ok = false; break; }
+      log(`火の玉が${MONSTERS[t.kind].name}を焼いた！`);
+      explosion = { x: t.x, y: t.y, t: 0.2 };
+      playerHit(t, 2, false);
+      break;
+    }
+    case 'flash': {
+      const t = S.enemies.filter(e => visible(e.x, e.y));
+      if (!t.length) { log('見えている敵がいない。'); ok = false; break; }
+      for (const e of t) { e.stun = 3; e.awake = true; popup(e.x, e.y, '💫', '#fff'); }
+      log(`閃光！ ${t.length}体の動きを止めた。`);
+      break;
+    }
+    case 'heal': {
+      if (p.oil < 15) { log('灯油が足りない。'); ok = false; break; }
+      p.oil -= 15;
+      const h = Math.min(p.maxHp - p.hp, Math.ceil(p.maxHp * 0.4));
+      p.hp += h; p.poison = 0;
+      popup(p.x, p.y, `+${h}`, '#8fe388'); log(`癒しの灯でHPが${h}回復した。`, 'good');
+      break;
+    }
+    case 'quake': {
+      const t = near(2);
+      if (!t.length) { log('近くに敵がいない。'); ok = false; break; }
+      explosion = { x: p.x, y: p.y, t: 0 };
+      log(`地鳴り！ ${t.length}体を揺さぶった。`);
+      for (const e of t) if (S.enemies.includes(e)) { e.stun = Math.max(e.stun || 0, 1); playerHit(e, 0.8, false); }
+      break;
+    }
+  }
+  if (!ok) { updateHud(); return; }
+  p.cd[id] = sk.cd + 1; // このターンの終わりに1減るので+1
+  if (S.over) { afterTurn(); return; }
+  endTurn();
+}
+
+function learnSkill(id) {
+  const p = S.p, sk = SKILLS[id];
+  p.skills.push(id);
+  if (id === 'iron') p.def += 2;
+  if (id === 'might') p.atk += 2;
+  log(`技「${sk.name}」を覚えた！`, 'good');
+  if (p.skills.length >= 5) unlock('skills5');
+}
+
+function skillChoices() {
+  const left = Object.keys(SKILLS).filter(k => !S.p.skills.includes(k));
+  const out = [];
+  while (out.length < 3 && left.length) out.push(left.splice(Math.floor(Math.random() * left.length), 1)[0]);
+  return out;
+}
+
+function showSkillPick() {
+  if (!S || S.over || busy || !(S.picks > 0)) return;
+  if (!S.pickOffer || !S.pickOffer.length) { S.pickOffer = skillChoices(); save(); }
+  const offer = S.pickOffer;
+  if (!offer.length) { S.picks = 0; return; }
+  const body = '<p class="center">新しい技をひとつ選ぼう。</p>' + offer.map(k => {
+    const sk = SKILLS[k];
+    return `<p><b>${sk.ch} ${sk.name}</b>（${sk.type === 'active' ? `使う技・${sk.cd}ターンごと` : '常に効く'}）<br>${sk.desc}</p>`;
+  }).join('');
+  showOverlay(`レベル${S.p.lv}！`, body, offer.map(k => [`${SKILLS[k].ch} ${SKILLS[k].name}`, () => {
+    learnSkill(k); S.picks--; S.pickOffer = null; save(); updateHud();
+    if (S.picks > 0) setTimeout(showSkillPick, 150);
+  }, false]));
 }
 
 function hurtPlayer(d, src) {
@@ -438,10 +585,11 @@ function enemiesAct() {
     const md = Math.abs(e.x - p.x) + Math.abs(e.y - p.y);
     if (!e.awake && (visible(e.x, e.y) || md <= 2) && (rnd() < 0.75 || md <= r)) e.awake = true;
     if (!e.awake) { if (rnd() < 0.3) wander(e); continue; }
+    if (e.stun > 0) { e.stun--; continue; }
     if (m.slow && S.turns % 2 === 0) continue;
     if (m.boss) {
       e.cool = (e.cool || 0) + 1;
-      if (e.cool >= 5 && S.enemies.length < 8) {
+      if (e.cool >= 5 && S.enemies.filter(x => x.awake).length < 10) {
         e.cool = 0;
         const spots = DIRS.map(([dx, dy]) => [e.x + dx, e.y + dy]).filter(([x, y]) => walkable(x, y) && !enemyAt(x, y) && !(x === p.x && y === p.y));
         if (spots.length) {
@@ -680,10 +828,29 @@ function updateHud() {
   $('hpText').textContent = `${p.hp}/${p.maxHp}`;
   $('oilFill').style.width = `${(p.oil / p.maxOil) * 100}%`;
   $('oilText').textContent = `${p.oil}`;
+  renderSkills();
   $('potionN').textContent = p.potions; $('bombN').textContent = p.bombs;
   $('potionBtn').disabled = p.potions <= 0; $('bombBtn').disabled = p.bombs <= 0;
   const colors = { good: '#9be38f', bad: '#ff8a7a', warn: '#ffd36e' };
   $('log').innerHTML = S.logs.slice(-3).map(l => `<div style="color:${colors[l.cls] || ''}">${l.msg}</div>`).join('');
+}
+
+function renderSkills() {
+  const box = $('skills');
+  const act = (S.p.skills || []).filter(k => SKILLS[k].type === 'active');
+  const key = act.map(k => k + ':' + (S.p.cd[k] || 0)).join(',');
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.innerHTML = '';
+  box.style.display = act.length ? '' : 'none';
+  for (const k of act) {
+    const sk = SKILLS[k], cd = S.p.cd[k] || 0;
+    const b = document.createElement('button');
+    b.innerHTML = `${sk.ch}<span>${cd > 0 ? cd : sk.name}</span>`;
+    b.disabled = cd > 0;
+    b.addEventListener('click', () => useSkill(k));
+    box.appendChild(b);
+  }
 }
 
 // ---------- overlay ----------
@@ -708,6 +875,7 @@ const HELP = `
 <p>👆 <b>スワイプ</b>で移動（押したままで歩き続ける）<br>
 👆 <b>タップ</b>でその方向に1歩<br>
 敵に向かって進むと攻撃。階段に乗ると次の階へ。</p>
+<p>⭐ レベルが上がると3つの中から技をひとつ覚える。使う技は下のボタンで発動（使うと数ターン休み）。突進は最後に動いた方向へ。</p>
 <p>🪔 灯油は1歩ごとに減り、少なくなると見える範囲が狭まる。尽きると体力を削られる。レベルが上がると灯油が40補充され、照らせる範囲も広がる。</p>
 <div class="legend">
 <span>🧪 回復薬</span><span>💣 爆弾（周囲2マスの敵に大ダメージ）</span>
@@ -738,7 +906,11 @@ function resume(saved) {
   S = saved;
   rngState = typeof S.rng === 'number' ? S.rng : (Math.random() * 4294967296) >>> 0;
   if (!S.mode) S.mode = 'normal';
+  if (!S.p.skills) S.p.skills = CLASSES[S.cls] ? [START_SKILL[S.cls]] : [];
+  if (!S.p.cd) S.p.cd = {};
+  if (!S.lastDir) S.lastDir = [0, 1];
   computeFov(); updateHud();
+  if (S.picks > 0) setTimeout(showSkillPick, 300);
 }
 
 function chooseClass(mode) {
@@ -807,8 +979,28 @@ function showEnd() {
 
 $('menuBtn').addEventListener('click', () => {
   if (!S || S.over) return;
-  showOverlay('メニュー', HELP, [['続ける', () => {}, true], ['あきらめてタイトルへ', () => { S.over = true; save(); S = null; showTitle(); }]]);
+  const learned = (S.p.skills || []).map(k => `<p><b>${SKILLS[k].ch} ${SKILLS[k].name}</b>（${SKILLS[k].type === 'active' ? '使う技' : '常に効く'}）<br>${SKILLS[k].desc}</p>`).join('');
+  showOverlay('メニュー', (learned ? `<h3>覚えた技</h3>${learned}` : '') + HELP, [['続ける', () => {}, true], ['🗺️ 地図を見る', showMap], ['あきらめてタイトルへ', () => { S.over = true; save(); S = null; showTitle(); }]]);
 });
+// 探索済みの地図（メニューから）
+function showMap() {
+  if (!S) return;
+  showOverlay(`B${S.depth}F の地図`, '<canvas id="mapCv" style="width:100%;display:block;border-radius:8px;background:#050407"></canvas><p class="center"><small>🔴 自分　🟨 階段　明るい道 = 通った場所</small></p>', [['もどる', () => {}, true]]);
+  const c = $('mapCv');
+  const w = c.getBoundingClientRect().width || 300;
+  const cell = Math.floor((w * (window.devicePixelRatio || 1)) / W);
+  c.width = cell * W; c.height = cell * H; c.style.height = (w * H / W) + 'px';
+  const g = c.getContext('2d');
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = idx(x, y), sn = S.seen[i];
+    if (!sn) continue;
+    const t = S.map[i];
+    g.fillStyle = t === WALL ? '#4a4058' : t === STAIRS ? '#ffcf3e' : sn === 2 ? '#b08a5c' : '#5e4c38';
+    g.fillRect(x * cell, y * cell, cell, cell);
+  }
+  g.fillStyle = '#ff4d4d';
+  g.beginPath(); g.arc((S.p.x + 0.5) * cell, (S.p.y + 0.5) * cell, cell * 0.7, 0, Math.PI * 2); g.fill();
+}
 $('potionBtn').addEventListener('click', usePotion);
 $('bombBtn').addEventListener('click', useBomb);
 $('waitBtn').addEventListener('click', waitTurn);
@@ -880,6 +1072,7 @@ window.addEventListener('keydown', e => {
   else if (e.key === ' ' || e.key === '.') { e.preventDefault(); waitTurn(); }
   else if (e.key === '1') usePotion();
   else if (e.key === '2') useBomb();
+  else if (/^[3-8]$/.test(e.key) && S) { const act = (S.p.skills || []).filter(k => SKILLS[k].type === 'active'); const k = act[+e.key - 3]; if (k) useSkill(k); }
 });
 document.addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('dblclick', e => e.preventDefault());

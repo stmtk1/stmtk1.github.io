@@ -56,3 +56,12 @@ html, body {
 .achs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; font-size: 13px; line-height: 1.4; }
 .achs small { color: #9a917f; }
 .panel button:disabled { opacity: .4; }
+#skills { display: flex; gap: 6px; margin-top: 6px; }
+#skills button {
+  flex: 1; min-width: 0; font-size: 18px; padding: 6px 0 4px; border-radius: 10px;
+  border: 1px solid #5a4a2c; background: #2a2218; color: #eee6d4;
+  display: flex; flex-direction: column; align-items: center; line-height: 1.1;
+}
+#skills button span { font-size: 11px; color: #d8c9a8; margin-top: 2px; white-space: nowrap; }
+#skills button:disabled { opacity: .45; }
+#skills button:active { background: #4a3a22; }
