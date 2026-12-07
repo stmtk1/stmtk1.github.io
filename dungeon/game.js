@@ -200,9 +200,11 @@ function computeFov() {
     if (d > r) continue;
     if (los(px, py, x, y)) {
       vis[idx(x, y)] = Math.max(0.3, 1 - (d / (r + 0.8)) ** 2);
-      S.seen[idx(x, y)] = 1;
+      if (!S.seen[idx(x, y)]) S.seen[idx(x, y)] = 1;
     }
   }
+  // 一度通った場所（とその周囲）は明るいまま残す: seen = 2
+  for (let y = py - 1; y <= py + 1; y++) for (let x = px - 1; x <= px + 1; x++) if (inB(x, y)) S.seen[idx(x, y)] = 2;
 }
 const visible = (x, y) => inB(x, y) && vis[idx(x, y)] > 0;
 
@@ -267,7 +269,7 @@ function pickUp(it) {
     case 'sword': p.atk++; log('剣のかけらで武器を鍛えた。攻撃+1', 'good'); break;
     case 'shield': p.def++; log('盾のかけらで守りを固めた。防御+1', 'good'); break;
     case 'scroll':
-      for (let i = 0; i < W * H; i++) if (S.map[i] !== WALL) S.seen[i] = 1;
+      for (let i = 0; i < W * H; i++) if (S.map[i] !== WALL && !S.seen[i]) S.seen[i] = 1;
       log('地図の巻物を読んだ。この階の構造がわかった。', 'good'); break;
   }
 }
@@ -474,6 +476,9 @@ function frame(now) {
     if (v > 0) {
       ctx.fillStyle = `rgba(255,170,70,${0.18 * v})`; ctx.fillRect(sx, sy, ts + 1, ts + 1);
       ctx.fillStyle = `rgba(5,4,7,${(1 - v) * 0.8})`; ctx.fillRect(sx, sy, ts + 1, ts + 1);
+    } else if (S.seen[i] === 2) {
+      ctx.fillStyle = 'rgba(255,170,70,0.06)'; ctx.fillRect(sx, sy, ts + 1, ts + 1);
+      ctx.fillStyle = 'rgba(5,4,14,0.3)'; ctx.fillRect(sx, sy, ts + 1, ts + 1);
     } else {
       ctx.fillStyle = 'rgba(5,4,14,0.72)'; ctx.fillRect(sx, sy, ts + 1, ts + 1);
     }
