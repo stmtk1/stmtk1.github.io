@@ -167,7 +167,18 @@ const CLASSES = {
   warrior: { name: '剣士', ch: '⚔️', desc: '体力と攻撃が高く、正面から戦える。', hp: 26, atk: 4, def: 1, oil: 110, potions: 2, bombs: 0 },
   thief:   { name: '盗賊', ch: '🗝️', desc: '灯油が多く、敵の攻撃を25%でかわす。爆弾2個を持って出発。', hp: 18, atk: 3, def: 0, oil: 150, potions: 1, bombs: 2, dodge: 0.25 },
   mage:    { name: '魔術師', ch: '🔮', desc: '灯りが1マス広く、爆弾の威力が1.5倍。階を降りるたびに爆弾を1個作る。体は弱い。', hp: 18, atk: 3, def: 0, oil: 120, potions: 2, bombs: 2, light: 1, bombMul: 1.5, bombPerFloor: 1 },
+  hunter:  { name: '狩人', ch: '🏹', desc: '狩人の弓を装備して出発し、遠距離攻撃のダメージが1.3倍。投げ星6個も持つ。', hp: 20, atk: 3, def: 0, oil: 130, potions: 1, bombs: 0, stars: 6, startEq: 'bow', rangedMul: 1.3 },
+  priest:  { name: '僧侶', ch: '📿', desc: '階を降りるたびにHPが30%回復し、毒を受けない。攻撃はやや弱い。', hp: 22, atk: 2, def: 1, oil: 130, potions: 1, bombs: 0, floorHeal: 0.3, noPoison: true },
+  // 上位ジョブ（Lv6から転職できる。基本の職業の特徴を強めたもの）
+  blademaster: { adv: true, base: 'warrior', name: '剣聖', ch: '🗡️', desc: '会心率+10%。転職時に最大HP+10・攻撃+2・防御+1、技「一閃」を覚える。', promo: { hp: 10, atk: 2, def: 1 }, skill: 'issen', crit: 0.1 },
+  ninja:       { adv: true, base: 'thief', name: '忍', ch: '🥷', desc: '回避が35%に上がる。転職時に最大HP+6・攻撃+2、技「暗殺」を覚える。', promo: { hp: 6, atk: 2, def: 0 }, skill: 'assassin', dodge: 0.35 },
+  sage:        { adv: true, base: 'mage', name: '賢者', ch: '🧙', desc: '灯りが2マス広く、爆弾の威力が2倍。転職時に最大HP+8・攻撃+1、技「雷嵐」を覚える。', promo: { hp: 8, atk: 1, def: 0 }, skill: 'tempest', light: 2, bombMul: 2, bombPerFloor: 1 },
+  ranger:      { adv: true, base: 'hunter', name: '弓聖', ch: '🦅', desc: '遠距離攻撃のダメージが1.7倍、射程+2。転職時に最大HP+8・攻撃+1、技「連射」を覚える。', promo: { hp: 8, atk: 1, def: 0 }, skill: 'volley', rangedMul: 1.7, rangeBonus: 2 },
+  saint:       { adv: true, base: 'priest', name: '聖者', ch: '😇', desc: '階を降りるたびにHPが50%回復し、毒を受けない。転職時に最大HP+10・防御+2、「復活の加護」を得る。', promo: { hp: 10, atk: 0, def: 2 }, skill: 'revive', floorHeal: 0.5, noPoison: true },
 };
+const PROMO_LV = 6;
+const ADV_OF = Object.fromEntries(Object.entries(CLASSES).filter(([, c]) => c.adv).map(([k, c]) => [c.base, k]));
+const BASE_CLASSES = Object.keys(CLASSES).filter(k => !CLASSES[k].adv);
 const OLD_CLASS = { name: '冒険者', ch: '🧭' }; // 職業導入前のセーブ用
 
 const UPGRADES = {
@@ -185,6 +196,9 @@ const ACHS = [
   { id: 'clear_warrior', name: '剣の道',         desc: '剣士で踏破する' },
   { id: 'clear_thief',   name: '影の道',         desc: '盗賊で踏破する' },
   { id: 'clear_mage',    name: '魔の道',         desc: '魔術師で踏破する' },
+  { id: 'clear_hunter',  name: '弓の道',         desc: '狩人で踏破する' },
+  { id: 'clear_priest',  name: '祈りの道',       desc: '僧侶で踏破する' },
+  { id: 'promote',       name: '転職',           desc: '上位ジョブに転職する' },
   { id: 'nopotion',      name: '薬いらず',       desc: '回復薬を使わずに踏破する' },
   { id: 'lv8',           name: '熟練の冒険者',   desc: 'レベル8になる' },
   { id: 'dark',          name: '闇を歩く者',     desc: '灯りが消えたまま階段を降りる' },
@@ -231,8 +245,25 @@ const SKILLS = {
   might:    { name: '剛力',       ch: '💪', type: 'passive', desc: '攻撃+2' },
   crit:     { name: '会心',       ch: '🎯', type: 'passive', desc: '通常攻撃の20%が2倍ダメージ' },
   owl:      { name: '夜目',       ch: '🦉', type: 'passive', desc: '照らせる範囲+1マス' },
+  // ジョブ専用の技（job の職業とその上位ジョブだけがレベルアップで選べる）
+  berserk:  { job: 'warrior', name: '狂戦士',   ch: '😤', type: 'passive', desc: 'HPが半分以下のとき攻撃+3' },
+  guard:    { job: 'warrior', name: '構え',     ch: '🛡️', type: 'active', cd: 10, desc: '3ターンのあいだ、受けるダメージが半分になる' },
+  pickpocket:{ job: 'thief',  name: '盗み',     ch: '🫳', type: 'passive', desc: '敵が金貨を落とす確率が70%に上がり、量も2倍' },
+  backstab: { job: 'thief',   name: '不意打ち', ch: '🗡️', type: 'passive', desc: '眠っている敵・動けない敵への攻撃が3倍' },
+  meteor:   { job: 'mage',    name: '流星',     ch: '☄️', type: 'active', cd: 14, desc: '見えている敵すべてに攻撃力×1.5の流星' },
+  mana:     { job: 'mage',    name: '魔力の泉', ch: '🔷', type: 'passive', desc: '使う技の待ち時間が2ターン短くなる' },
+  snipe:    { job: 'hunter',  name: '狙撃',     ch: '🎯', type: 'active', cd: 6, desc: '見えている敵1体（遠くても可）に攻撃力×2.5の一撃' },
+  eagle:    { job: 'hunter',  name: '鷹の目',   ch: '🦅', type: 'passive', desc: '遠距離攻撃の射程+2、ダメージ+30%' },
+  prayer:   { job: 'priest',  name: '祈り',     ch: '🙏', type: 'active', cd: 10, desc: 'HPを40%回復し、毒・麻痺・混乱を治す（灯油は使わない）' },
+  smite:    { job: 'priest',  name: '破邪',     ch: '⚡', type: 'active', cd: 7, desc: '隣の敵1体に攻撃力×2。番人・ボスには×3' },
+  // 上位ジョブになると覚える技
+  issen:    { adv: 'blademaster', name: '一閃', ch: '💫', type: 'active', cd: 8, desc: '向いている方向3マス以内の敵すべてに攻撃力×2' },
+  assassin: { adv: 'ninja',  name: '暗殺', ch: '🌑', type: 'active', cd: 10, desc: '隣の敵1体に攻撃力×4。番人・ボスには×2' },
+  tempest:  { adv: 'sage',   name: '雷嵐', ch: '🌩️', type: 'active', cd: 12, desc: '周囲3マスの敵すべてに攻撃力×1.5＋1ターン動けなくする' },
+  volley:   { adv: 'ranger', name: '連射', ch: '🏹', type: 'active', cd: 6, desc: '一番近い敵に3回続けて矢を射る' },
+  revive:   { adv: 'saint',  name: '復活の加護', ch: '🕊️', type: 'passive', desc: '一度だけ、倒れてもHP50%で立ち上がる' },
 };
-const START_SKILL = { warrior: 'sweep', thief: 'dash', mage: 'fireball' };
+const START_SKILL = { warrior: 'sweep', thief: 'dash', mage: 'fireball', hunter: 'snipe', priest: 'prayer' };
 const hasSkill = id => !!(S && S.p.skills && S.p.skills.includes(id));
 
 // ---------- meta (runs をまたいで残るデータ) ----------
@@ -314,6 +345,8 @@ function strSeed(str) {
 
 let S = null; // game state
 const cls = () => (S && CLASSES[S.cls]) || OLD_CLASS;
+// 上位ジョブなら元の職業（ジョブ専用の技・実績に使う）
+const baseCls = () => (S && CLASSES[S.cls] && CLASSES[S.cls].base) || (S && S.cls);
 
 // ---------- map generation ----------
 function idx(x, y) { return y * W + x; }
@@ -530,6 +563,10 @@ function newFloor(depth) {
   if (depth >= 5) unlock('b5');
   if (depth >= 15) unlock('deep15');
   if (depth >= 20) unlock('deep20');
+  if (depth > 1 && cls().floorHeal && S.p.hp < S.p.maxHp) {
+    const h = Math.min(S.p.maxHp - S.p.hp, Math.ceil(S.p.maxHp * cls().floorHeal));
+    S.p.hp += h; log(`祈りの力でHPが${h}回復した。`, 'good');
+  }
   if (depth > 1 && cls().bombPerFloor) { S.p.bombs += cls().bombPerFloor; log('魔力で爆弾をひとつ作り出した。'); }
   if (depth === MAX_FLOOR) log('空気が重い……最深部だ。何かがこちらを見ている。', 'warn');
   else if (isBossFloor(depth)) log(`地下${depth}階。深淵の目が、より大きくなって待ち構えている……`, 'warn');
@@ -546,7 +583,7 @@ function newGame(clsKey = 'warrior', mode = 'normal') {
   const hp = c.hp + upLv('hp') * 3, oil = c.oil + upLv('oil') * 15;
   S = {
     p: { x: 0, y: 0, vx: 0, vy: 0, hp, maxHp: hp, atk: c.atk + upLv('atk'), def: c.def + upLv('def'), lv: 1, xp: 0, next: 8,
-         oil, maxOil: Math.max(160, oil + 40), poison: 0, potions: c.potions + upLv('potion'), bombs: c.bombs },
+         oil, maxOil: Math.max(160, oil + 40), poison: 0, potions: c.potions + upLv('potion'), bombs: c.bombs, stars: c.stars || 0 },
     cls: clsKey, mode, date: daily ? todayStr() : null, picks: 0,
     depth: 1, turns: 0, kills: 0, logs: [], over: false, won: false, usedPotion: false,
   };
@@ -554,6 +591,7 @@ function newGame(clsKey = 'warrior', mode = 'normal') {
   S.p.eq = { weapon: null, armor: null, charm: null };
   S.p.eqm = emptyMods(); S.p.bag = [];
   S.ids = initIds();
+  if (c.startEq) setEquip(EQUIPS[c.startEq].slot, c.startEq);
   newFloor(1);
   log(daily ? `今日の迷宮（${S.date}）に挑む。` : '灯りが尽きる前に、迷宮の底へ。');
   META.runs++; saveMeta();
@@ -576,7 +614,7 @@ function finishRun() {
   S.finished = true;
   if (S.won) {
     unlock('clear');
-    if (CLASSES[S.cls]) unlock('clear_' + S.cls);
+    if (CLASSES[S.cls]) unlock('clear_' + baseCls());
     if (!S.usedPotion) unlock('nopotion');
   }
   if (S.mode === 'daily') {
@@ -681,7 +719,7 @@ function eqStat(k) {
 const emptyMods = () => ({ weapon: { plus: 0, cursed: false }, armor: { plus: 0, cursed: false }, charm: { plus: 0, cursed: false } });
 const eqMod = sl => (S.p.eqm && S.p.eqm[sl]) || { plus: 0, cursed: false };
 const eqPlus = sl => S.p.eq[sl] ? eqMod(sl).plus : 0;
-const pAtk = () => S.p.atk + eqStat('atk') + eqPlus('weapon');
+const pAtk = () => S.p.atk + eqStat('atk') + eqPlus('weapon') + (hasSkill('berserk') && S.p.hp * 2 <= S.p.maxHp ? 3 : 0);
 const pDef = () => S.p.def + eqStat('def') + eqPlus('armor');
 
 function dmgCalc(atk, def) { return Math.max(1, atk - def + ri(-1, 1)); }
@@ -912,9 +950,10 @@ function hurtPet(e) {
 }
 
 function playerHit(e, mult, canCrit) {
+  if (hasSkill('backstab') && (!e.awake || e.stun > 0)) { mult *= 3; popup(e.x, e.y + 0.4, '不意打ち', '#c9a0ff'); }
   let d = Math.round(dmgCalc(pAtk(), e.def) * mult);
   let color = '#ffd36e';
-  if (canCrit && rnd() < (hasSkill('crit') ? 0.2 : 0) + eqStat('crit')) { d *= 2; color = '#ff9f43'; }
+  if (canCrit && rnd() < (hasSkill('crit') ? 0.2 : 0) + eqStat('crit') + (cls().crit || 0)) { d *= 2; color = '#ff9f43'; }
   e.hp -= d; e.awake = true;
   popup(e.x, e.y, `-${d}`, color); flash(e); sfx('hit');
   if (e.hp <= 0) killEnemy(e);
@@ -939,7 +978,7 @@ function killEnemy(e) {
     if (m.boss && !S.won) {
       S.won = true;
       unlock('clear');
-      if (CLASSES[S.cls]) unlock('clear_' + S.cls);
+      if (CLASSES[S.cls]) unlock('clear_' + baseCls());
       if (!S.usedPotion) unlock('nopotion');
       log(`${m.name}を倒した！ 迷宮に光が満ちていく……`, 'good');
       setTimeout(showClearChoice, 700);
@@ -950,7 +989,8 @@ function killEnemy(e) {
   const vamp = (hasSkill('vampire') ? 3 : 0) + eqStat('vamp');
   if (vamp) { const h = Math.min(vamp, S.p.maxHp - S.p.hp); if (h > 0) { S.p.hp += h; popup(S.p.x, S.p.y, `+${h}`, '#8fe388'); } }
   log(`${m.name}を倒した。(+${m.xp}経験)`); sfx('kill');
-  if (rnd() < 0.35) addGold(ri(2, 5) + Math.floor(S.depth / 2), e.x, e.y);
+  const thief = hasSkill('pickpocket');
+  if (rnd() < (thief ? 0.7 : 0.35)) addGold((ri(2, 5) + Math.floor(S.depth / 2)) * (thief ? 2 : 1), e.x, e.y);
   gainXp(m.xp);
 }
 
@@ -1085,7 +1125,9 @@ function endTurn() {
   } else if (S.turns % 4 === 0) {
     hurtPlayer(1, '闇');
   }
+  if (p.poison > 0 && cls().noPoison) { p.poison = 0; log('祈りの力で毒が消えた。', 'good'); }
   if (p.poison > 0) { p.poison--; hurtPlayer(1, '毒'); }
+  if (p.guard > 0 && !--p.guard) log('構えを解いた。');
   for (const k of ['para', 'conf', 'sleep']) if (p[k] > 0) { p[k]--; if (!p[k]) log({ para: 'しびれが取れた。', conf: '頭がはっきりした。', sleep: '目が覚めた。' }[k]); }
   if (S.over) return afterTurn();
 
@@ -1189,6 +1231,63 @@ function useSkill(id) {
       log('灯火をともした。あたりが明るくなる。', 'good');
       break;
     }
+    case 'guard':
+      p.guard = 3; popup(p.x, p.y, '🛡️', '#9ad'); log('構えた！ 3ターンのあいだ受けるダメージが半分になる。', 'good');
+      break;
+    case 'meteor': case 'snipe': {
+      const vis = S.enemies.filter(e => visible(e.x, e.y));
+      if (!vis.length) { log('狙える敵が見えない。'); ok = false; break; }
+      if (id === 'meteor') {
+        log(`流星！ ${vis.length}体に降りそそいだ。`);
+        for (const e of vis) if (S.enemies.includes(e)) { explosion = { x: e.x, y: e.y, t: 0.2 }; playerHit(e, 1.5, false); }
+      } else {
+        const t = vis.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+        shotFx(p.x, p.y, t.x, t.y, '➶'); log(`狙撃！ ${MONSTERS[t.kind].name}を射抜いた。`);
+        playerHit(t, 2.5 * rangedMul(), true);
+      }
+      break;
+    }
+    case 'prayer':
+      { const h = Math.min(p.maxHp - p.hp, Math.ceil(p.maxHp * 0.4));
+        p.hp += h; p.poison = 0; p.para = 0; p.conf = 0;
+        popup(p.x, p.y, `+${h}`, '#8fe388'); log(`祈りを捧げた。HPが${h}回復した。`, 'good'); }
+      break;
+    case 'smite': case 'assassin': {
+      const t = near(1).filter(e => Math.abs(e.x - p.x) + Math.abs(e.y - p.y) === 1)[0] || near(1)[0];
+      if (!t) { log('隣に敵がいない。'); ok = false; break; }
+      const big = MONSTERS[t.kind].boss || MONSTERS[t.kind].mid;
+      const m = id === 'smite' ? (big ? 3 : 2) : (big ? 2 : 4);
+      log(id === 'smite' ? '破邪の一撃！' : '暗殺！');
+      playerHit(t, m, false);
+      break;
+    }
+    case 'issen': {
+      const [dx, dy] = S.lastDir || [0, 1];
+      const t = [];
+      for (let i = 1; i <= 3; i++) { if (!walkable(p.x + dx * i, p.y + dy * i) && !enemyAt(p.x + dx * i, p.y + dy * i)) break; const e = enemyAt(p.x + dx * i, p.y + dy * i); if (e) t.push(e); }
+      if (!t.length) { log('その方向に敵がいない。'); ok = false; break; }
+      log(`一閃！ ${t.length}体を斬り抜けた。`);
+      for (const e of t) if (S.enemies.includes(e)) playerHit(e, 2, true);
+      break;
+    }
+    case 'tempest': {
+      const t = near(3);
+      if (!t.length) { log('近くに敵がいない。'); ok = false; break; }
+      explosion = { x: p.x, y: p.y, t: 0 };
+      log(`雷嵐！ ${t.length}体を打ちすえた。`);
+      for (const e of t) if (S.enemies.includes(e)) { e.stun = Math.max(e.stun || 0, 1); playerHit(e, 1.5, false); }
+      break;
+    }
+    case 'volley': {
+      let t = nearestTarget(fireRange());
+      if (!t) { log('狙える敵が見えない。'); ok = false; break; }
+      log('連射！');
+      for (let i = 0; i < 3 && t; i++) {
+        shotFx(p.x, p.y, t.x, t.y, '➶'); playerHit(t, rangedMul(), true);
+        if (!S.enemies.includes(t)) t = nearestTarget(fireRange());
+      }
+      break;
+    }
     case 'quake': {
       const t = near(2);
       if (!t.length) { log('近くに敵がいない。'); ok = false; break; }
@@ -1199,7 +1298,7 @@ function useSkill(id) {
     }
   }
   if (!ok) { updateHud(); return; }
-  p.cd[id] = sk.cd + 1; // このターンの終わりに1減るので+1
+  p.cd[id] = Math.max(1, sk.cd - (hasSkill('mana') ? 2 : 0)) + 1; // このターンの終わりに1減るので+1
   sfx('skill');
   if (S.over) { afterTurn(); return; }
   endTurn();
@@ -1215,7 +1314,7 @@ function learnSkill(id) {
 }
 
 function skillChoices() {
-  const left = Object.keys(SKILLS).filter(k => !S.p.skills.includes(k));
+  const left = Object.keys(SKILLS).filter(k => !S.p.skills.includes(k) && !SKILLS[k].adv && (!SKILLS[k].job || SKILLS[k].job === baseCls()));
   const out = [];
   while (out.length < 3 && left.length) out.push(left.splice(Math.floor(Math.random() * left.length), 1)[0]);
   return out;
@@ -1234,12 +1333,44 @@ function showSkillPick() {
     learnSkill(k); S.picks--; S.pickOffer = null; save(); updateHud();
     if (S.picks > 0) setTimeout(showSkillPick, 150);
     else if (S.offerEquip) setTimeout(showEquipOffer, 150);
+    else if (canPromote() && !S.promoAsked) { S.promoAsked = true; save(); setTimeout(showPromote, 150); }
   }, false]));
+}
+
+// ---------- 上位ジョブ（転職） ----------
+function canPromote() {
+  return !!(S && CLASSES[S.cls] && !CLASSES[S.cls].adv && ADV_OF[S.cls] && S.p.lv >= PROMO_LV);
+}
+function showPromote() {
+  if (!canPromote() || S.over || busy) return;
+  const c = CLASSES[ADV_OF[S.cls]], sk = SKILLS[c.skill];
+  showOverlay('転職', `<p class="center">Lv${PROMO_LV}に達し、上位ジョブに転職できるようになった。</p>
+<p><b>${cls().ch} ${cls().name} → ${c.ch} ${c.name}</b><br>${c.desc}</p>
+<p><b>${sk.ch} ${sk.name}</b>（${sk.type === 'active' ? `使う技・${sk.cd}ターンごと` : '常に効く'}）<br>${sk.desc}</p>
+<p><small>覚えた技や${cls().name}専用の技はそのまま使える。あとでメニューから転職することもできる。</small></p>`, [
+    [`${c.ch} ${c.name}に転職する`, () => { promote(); save(); updateHud(); }, true],
+    ['あとで', () => {}],
+  ]);
+}
+function promote() {
+  if (!canPromote()) return false;
+  const p = S.p, key = ADV_OF[S.cls], c = CLASSES[key];
+  S.cls = key;
+  p.maxHp += c.promo.hp; p.hp += c.promo.hp; p.atk += c.promo.atk; p.def += c.promo.def;
+  if (!p.skills.includes(c.skill)) learnSkill(c.skill);
+  log(`${c.ch} ${c.name}に転職した！`, 'good'); popup(p.x, p.y, c.name, '#ffd76e'); sfx('level'); vibe([30, 40, 30]);
+  unlock('promote');
+  return true;
 }
 
 function hurtPlayer(d, src) {
   const p = S.p;
+  if (p.guard > 0) d = Math.max(1, Math.ceil(d / 2));
   p.hp -= d;
+  if (p.hp <= 0 && hasSkill('revive') && !p.revived) {
+    p.revived = true; p.hp = Math.ceil(p.maxHp / 2);
+    log('復活の加護！ 光に包まれて立ち上がった。', 'good'); popup(p.x, p.y, '🕊️', '#fff'); sfx('level');
+  }
   popup(p.x, p.y, `-${d}`, '#ff6b6b'); flash(p); sfx('hurt'); vibe(35);
   if (p.sleep > 0 && p.hp > 0) { p.sleep = 0; log('痛みで目が覚めた！'); }
   if (p.hp <= 0 && !S.over) { p.hp = 0; S.over = true; S.killer = src; log(`${src}に倒れた……`, 'bad'); }
@@ -1305,16 +1436,18 @@ function nearestTarget(range) {
     .filter(e => visible(e.x, e.y) && Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) <= range && los(p.x, p.y, e.x, e.y))
     .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
 }
+const fireRange = () => 6 + (hasSkill('eagle') ? 2 : 0) + (cls().rangeBonus || 0);
+const rangedMul = () => (cls().rangedMul || 1) * (hasSkill('eagle') ? 1.3 : 1);
 function fire() {
   if (!S || S.over || busy) return;
   const p = S.p, bow = eqStat('ranged') > 0;
   if (!bow && !(p.stars > 0)) return;
-  const t = nearestTarget(6);
+  const t = nearestTarget(fireRange());
   if (!t) { log('狙える敵が見えない。'); return; }
   if (incapacitated()) return;
   shotFx(p.x, p.y, t.x, t.y, bow ? '➶' : '⭐'); sfx('shoot');
-  if (bow) { log(`${MONSTERS[t.kind].name}に矢を放った。`); playerHit(t, 1, true); }
-  else { p.stars--; log(`${MONSTERS[t.kind].name}に投げ星を投げた。`); playerHit(t, 1.6, true); }
+  if (bow) { log(`${MONSTERS[t.kind].name}に矢を放った。`); playerHit(t, rangedMul(), true); }
+  else { p.stars--; log(`${MONSTERS[t.kind].name}に投げ星を投げた。`); playerHit(t, 1.6 * rangedMul(), true); }
   if (S.over) { afterTurn(); return; }
   endTurn();
 }
@@ -1371,6 +1504,7 @@ function showBag() {
   showOverlay('🎒 持ち物袋', body, btns);
 }
 function showBagItem(i) {
+  if (!S || S.over) return;
   const it = S.p.bag[i]; if (!it) return;
   const d = BAG_DEFS[it.kind][it.t], verb = it.kind === 'mpotion' ? '飲む' : '読む';
   const body = isKnown(it)
@@ -1762,7 +1896,8 @@ function monTraits(m) {
 }
 
 function showRules(back) {
-  const sk = t => Object.values(SKILLS).filter(s => s.type === t).map(s => `<li>${s.ch} <b>${s.name}</b>${s.cd ? `（${s.cd}ターンごと）` : ''}：${s.desc}</li>`).join('');
+  const skLi = s => `<li>${s.ch} <b>${s.name}</b>（${s.type === 'active' ? `使う技・${s.cd}ターンごと` : '常に効く'}）：${s.desc}</li>`;
+  const sk = t => Object.values(SKILLS).filter(s => s.type === t && !s.job && !s.adv).map(s => `<li>${s.ch} <b>${s.name}</b>${s.cd ? `（${s.cd}ターンごと）` : ''}：${s.desc}</li>`).join('');
   const eqs = slot => Object.values(EQUIPS).filter(e => e.slot === slot).map(e => `<li>${e.ch} ${e.name}：${equipDesc(Object.keys(EQUIPS).find(k => EQUIPS[k] === e))}（B${e.min}F〜）</li>`).join('');
   const body = `
 <h3>目的</h3>
@@ -1788,7 +1923,7 @@ function showRules(back) {
 <p>経験値がたまるとレベルアップ：最大HP+6、HP+12回復、攻撃+1（3レベルごとに防御+1）、灯油+40（最大量も増える）。さらに<b>3つの中から技をひとつ覚える</b>。</p>
 <p><b>使う技</b>（画面下のボタン。使うと数ターン使えない）</p><ul>${sk('active')}</ul>
 <p><b>常に効く技</b></p><ul>${sk('passive')}</ul>
-<p>突進は最後に動いた方向へ進む。</p>
+<p>突進・一閃は最後に動いた方向へ進む。</p>
 <h3>状態異常</h3>
 <ul><li>☠ 毒：毎ターン1ダメージ</li>
 <li>⚡ 麻痺：数ターン何もできない（ボタンを押してもターンが進むだけ）</li>
@@ -1850,7 +1985,14 @@ ${Object.values(TRAPS).map(t => `<li>${t.ch} ${t.name}：${t.desc}</li>`).join('
 <li>番人・ボスの階には階段がなく、倒すとその場所に階段が現れ、装備品を落とす</li>
 <li>B${MAX_FLOOR}Fの深淵の目を倒すと踏破。深層（B11F〜）では新しい敵が現れ、深いほど敵が強くなり続ける</li></ul>
 <h3>職業</h3>
-<ul>${Object.values(CLASSES).map(c => `<li>${c.ch} <b>${c.name}</b>（HP${c.hp} 攻${c.atk} 防${c.def} 灯${c.oil}）：${c.desc} 初期技は${SKILLS[START_SKILL[Object.keys(CLASSES).find(k => CLASSES[k] === c)]].name}</li>`).join('')}</ul>
+<ul>${BASE_CLASSES.map(k => { const c = CLASSES[k]; return `<li>${c.ch} <b>${c.name}</b>（HP${c.hp} 攻${c.atk} 防${c.def} 灯${c.oil}）：${c.desc} 初期技は${SKILLS[START_SKILL[k]].name}</li>`; }).join('')}</ul>
+<h3>上位ジョブ（転職）</h3>
+<ul><li><b>Lv${PROMO_LV}</b>になると、その職業の上位ジョブに<b>転職</b>できる（技を選んだあとに案内が出る。「あとで」を選んでも、メニューの「⭐ 転職する」からいつでもできる）</li>
+<li>転職すると最大HP・攻撃・防御が上がり、上位ジョブだけの技を覚える。それまでに覚えた技・ジョブ専用の技はそのまま使える</li>
+${BASE_CLASSES.map(k => { const c = CLASSES[ADV_OF[k]], s = SKILLS[c.skill]; return `<li>${CLASSES[k].ch}${CLASSES[k].name} → ${c.ch} <b>${c.name}</b>：${c.desc}<br>${s.ch} ${s.name}：${s.desc}</li>`; }).join('')}</ul>
+<h3>ジョブ専用の技</h3>
+<p>レベルアップで選ぶ技の候補には、自分の職業（上位ジョブなら元の職業）専用の技も混ざる。</p>
+${BASE_CLASSES.map(k => `<p><b>${CLASSES[k].ch} ${CLASSES[k].name}</b></p><ul>${Object.values(SKILLS).filter(s => s.job === k).map(skLi).join('')}</ul>`).join('')}
 <h3>灯りの欠片と強化</h3>
 <ul><li>冒険が終わると「到達階×2＋撃破数（＋踏破で30）」の欠片がもらえる。実績1つにつき+10</li>
 <li>タイトルの「強化」で、初期の体力・灯油・攻撃・防御・回復薬を強化。すべての冒険に効く</li></ul>
@@ -1911,8 +2053,8 @@ function chooseClass(mode) {
   const intro = daily
     ? `<p>今日（${todayStr()}）だけの迷宮。地形・敵・アイテムの配置は全員共通で、何度でも挑戦できる。</p><p class="center">今日の記録: ${recStr(META.daily[todayStr()])}</p>`
     : '';
-  const body = intro + Object.values(CLASSES).map(c => `<p><b>${c.ch} ${c.name}</b>　HP${c.hp} 攻${c.atk} 防${c.def} 灯${c.oil}<br>${c.desc}</p>`).join('') + warn;
-  const btns = Object.entries(CLASSES).map(([k, c]) => [`${c.ch} ${c.name}で始める`, () => { newGame(k, mode); updateHud(); }, false]);
+  const body = intro + BASE_CLASSES.map(k => CLASSES[k]).map(c => `<p><b>${c.ch} ${c.name}</b>　HP${c.hp} 攻${c.atk} 防${c.def} 灯${c.oil}<br>${c.desc}</p>`).join('') + warn;
+  const btns = BASE_CLASSES.map(k => [k, CLASSES[k]]).map(([k, c]) => [`${c.ch} ${c.name}で始める`, () => { newGame(k, mode); updateHud(); }, false]);
   btns.push(['もどる', showTitle]);
   showOverlay(daily ? '今日の迷宮' : '職業を選ぶ', body, btns);
 }
@@ -1964,7 +2106,7 @@ function showEnd() {
     + `<p class="center">✨ 灯りの欠片 +${S.earned || 0}（所持 ${META.shards}）</p>`
     + (ach ? `<div class="center">${ach}</div>` : '')
     + (S.mode === 'daily' ? `<p class="center">今日の記録: ${recStr(META.daily[S.date])}</p>` : bestHtml());
-  const again = CLASSES[S.cls] ? S.cls : 'warrior', mode2 = S.mode === 'daily' && S.date === todayStr() ? 'daily' : 'normal';
+  const again = CLASSES[S.cls] ? baseCls() : 'warrior', mode2 = S.mode === 'daily' && S.date === todayStr() ? 'daily' : 'normal';
   showOverlay(S.won ? '冒険の終わり' : 'ゲームオーバー', html, [
     ['同じ職業でもう一度', () => { newGame(again, mode2); updateHud(); }, true],
     [`✨ 強化（欠片 ${META.shards}）`, showUpgrades],
@@ -1979,6 +2121,7 @@ $('menuBtn').addEventListener('click', () => {
   const petHtml = S.pet ? `<p>${S.pet.ch} <b>${S.pet.name}</b>（HP${S.pet.hp}/${S.pet.maxHp} 攻${S.pet.atk}）</p>` : '';
   const rule = S.rule ? `<p>${RULES[S.rule].ch} <b>${RULES[S.rule].name}</b>：${RULES[S.rule].desc}</p>` : '';
   const btns = [['続ける', () => {}, true], ['🗺️ 地図を見る', showMap], ['📘 ルール解説', () => showRules(() => {})]];
+  if (canPromote()) btns.push([`⭐ ${CLASSES[ADV_OF[S.cls]].name}に転職する`, showPromote]);
   if (S.won) btns.push(['🏆 帰還して冒険を終える', returnHome]);
   showOverlay('メニュー', `<p class="center">B${S.depth}F / ${cls().ch}${cls().name} Lv${S.p.lv}</p>${rule}<h3>装備</h3>${eqHtml}<p>💰 ${S.p.gold || 0}G　🔑 ${S.p.keys || 0}</p>${petHtml}` + (learned ? `<h3>覚えた技</h3>${learned}` : ''), btns.concat([['💾 中断してタイトルへ', () => { save(); S = null; showTitle(); }], ['あきらめてタイトルへ', () => { S.over = true; save(); S = null; showTitle(); }]]));
 });

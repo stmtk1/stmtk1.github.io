@@ -6,7 +6,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const gameCode = fs.readFileSync(path.join(root, "dungeon", "game.js"), "utf8");
+const gamePath = path.join(root, "dungeon", "game.js");
+const gameCode = fs.readFileSync(gamePath, "utf8");
 
 type Listener = (ev: { preventDefault(): void }) => void;
 
@@ -99,6 +100,18 @@ export type Game = {
   /** 予約された setTimeout（演出待ち）をすべて実行する */
   flushTimers(): void;
   clearTimers(): void;
+  /** setInterval で登録された処理を 1 回ずつ実行する（長押しの連続移動など） */
+  tickIntervals(): void;
+  /** window のイベント（load など）を発生させる */
+  windowEvent(type: string): void;
+  /** document のイベント（gesturestart など）を発生させ、preventDefault されたかを返す */
+  documentEvent(type: string): boolean;
+  /** navigator.vibrate に渡されたパターン */
+  vibrations: unknown[];
+  /** navigator.serviceWorker.register に渡された URL */
+  swRegistered: string[];
+  /** キーボードのキーを押す（window の keydown を発生させる） */
+  key(key: string): void;
   /** オーバーレイのボタンを押す（label の一部で探す） */
   press(label: string): void;
   /** オーバーレイのボタンを探す（label の一部で。exact: true なら完全一致） */
@@ -107,9 +120,13 @@ export type Game = {
   overlayShown(): boolean;
 };
 
-export function loadGame({ seed = 1 }: { seed?: number } = {}): Game {
+export function loadGame({ seed = 1, storage = {} }: { seed?: number; storage?: Record<string, string> } = {}): Game {
+  let intervals: Array<() => void> = [];
+  const vibrations: unknown[] = [];
+  const swRegistered: string[] = [];
   const elements: Record<string, FakeElement> = {};
-  const store: Record<string, string> = {};
+  // storage: 読み込む前から localStorage に入っている値（前回までの記録・壊れたデータなど）
+  const store: Record<string, string> = { ...storage };
   let timers: Array<() => void> = [];
   // テストを決定的にするため Math.random をシード付きにする
   let r = seed >>> 0;
@@ -122,17 +139,42 @@ export function loadGame({ seed = 1 }: { seed?: number } = {}): Game {
   };
   const math = Object.create(Math);
   math.random = rand;
+  const documentListeners: Record<string, Listener[]> = {};
   const document = {
     getElementById: (id: string) => (elements[id] ??= fakeElement(id)),
     createElement: (tag: string) => fakeElement(tag),
-    addEventListener() {},
+    addEventListener(type: string, fn: Listener) {
+      (documentListeners[type] ??= []).push(fn);
+    },
   };
+  const windowListeners: Record<string, Listener[]> = {};
   const ctx: Record<string, unknown> = {
     Math: math, JSON, console, Object, Array, Set, Map, Proxy, Float32Array, Uint8Array, Promise, Date,
     String, Number, Boolean, RegExp, Symbol, Error,
     document,
-    window: { addEventListener() {}, devicePixelRatio: 1, AudioContext: undefined },
-    navigator: {},
+    window: {
+      addEventListener(type: string, fn: Listener) {
+        (windowListeners[type] ??= []).push(fn);
+      },
+      devicePixelRatio: 1,
+      // 効果音は何もしない偽の AudioContext で鳴らす（呼び出しが壊れないことを確かめる）
+      AudioContext: function () {
+        return noop();
+      },
+    },
+    navigator: {
+      vibrate: (p: unknown) => {
+        vibrations.push(p);
+        return true;
+      },
+      serviceWorker: {
+        register: (url: string) => {
+          swRegistered.push(url);
+          // 登録に失敗しても、ゲームが例外を出さずに続くことを確かめるため失敗させる
+          return Promise.reject(new Error("テスト環境では登録しない"));
+        },
+      },
+    },
     localStorage: {
       getItem: (k: string) => (k in store ? store[k] : null),
       setItem: (k: string, v: unknown) => {
@@ -152,14 +194,17 @@ export function loadGame({ seed = 1 }: { seed?: number } = {}): Game {
       return timers.length;
     },
     clearTimeout() {},
-    setInterval() {
-      return 0;
+    setInterval(fn: () => void) {
+      intervals.push(fn);
+      return intervals.length;
     },
-    clearInterval() {},
+    clearInterval() {
+      intervals = [];
+    },
   };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(gameCode, ctx, { filename: "game.js" });
+  vm.runInContext(gameCode, ctx, { filename: gamePath });
 
   const g: Game = {
     // vm の中と外でプロトタイプが違うため、オブジェクトは JSON で複製して返す
@@ -186,6 +231,22 @@ export function loadGame({ seed = 1 }: { seed?: number } = {}): Game {
       if (!btn) throw new Error(`button not found: ${label} / ${buttons.map((b) => b.textContent).join(", ")}`);
       return btn;
     },
+    tickIntervals() {
+      intervals.slice().forEach((fn) => fn());
+    },
+    windowEvent(type) {
+      (windowListeners[type] ?? []).forEach((fn) => fn({ preventDefault() {} }));
+    },
+    documentEvent(type) {
+      let prevented = false;
+      (documentListeners[type] ?? []).forEach((fn) => fn({ preventDefault: () => void (prevented = true) }));
+      return prevented;
+    },
+    vibrations,
+    swRegistered,
+    key(key) {
+      (windowListeners.keydown ?? []).forEach((fn) => fn(Object.assign({ key, preventDefault() {} })));
+    },
     press(label) {
       g.button(label).click();
     },
@@ -208,4 +269,20 @@ export function start(opts: StartOptions = {}): Game {
 /** プレイヤーの (dx,dy) 先を床にして、その座標を返す */
 export function floorAt(g: Game, dx: number, dy: number): [number, number] {
   return g.run(`(() => { const x = S.p.x + ${dx}, y = S.p.y + ${dy}; S.map[idx(x, y)] = FLOOR; return [x, y]; })()`);
+}
+
+/** ゲーム内の乱数 rnd() を固定値にする（確率で決まる処理を確実に起こす・起こさないため） */
+export function fixRnd(g: Game, value: number): void {
+  g.run(`rnd = () => ${value}`);
+}
+
+/** プレイヤーから (dx,dy) の位置を床にして、起きている敵を置く。props で hp などを上書きできる */
+export function putEnemy(g: Game, kind: string, dx: number, dy: number, props: Record<string, unknown> = {}): void {
+  const [x, y] = floorAt(g, dx, dy);
+  g.run(`S.enemies.push(Object.assign(makeMonster(${JSON.stringify(kind)}, ${x}, ${y}, S.depth), { awake: true }, ${JSON.stringify(props)}))`);
+}
+
+/** rnd() が values を順番に返すようにする（最後まで行ったら先頭に戻る） */
+export function seqRnd(g: Game, values: number[]): void {
+  g.run(`(() => { const v = ${JSON.stringify(values)}; let i = 0; rnd = () => v[i++ % v.length]; })()`);
 }
