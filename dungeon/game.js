@@ -253,9 +253,12 @@ function gainXp(n) {
     p.xp -= p.next; p.lv++; p.next = Math.floor(p.next * 1.45) + 2;
     p.maxHp += 6; p.hp = Math.min(p.maxHp, p.hp + 12); p.atk += 1;
     if (p.lv % 3 === 0) p.def += 1;
-    p.maxOil += 10; p.oil = Math.min(p.maxOil, p.oil + 25);
-    log(`レベル${p.lv}に上がった！ 灯りも強くなった。`, 'good');
+    // 灯りの最大量を増やし、残りの灯油もその場で補充する（上限で切り捨てない）
+    const addOil = 40;
+    p.oil += addOil; p.maxOil = Math.max(p.maxOil + 10, p.oil);
+    log(`レベル${p.lv}に上がった！ 灯油+${addOil}、灯りも強くなった。`, 'good');
     popup(p.x, p.y, 'LEVEL UP', '#8fe388');
+    popups.push({ x: p.x, y: p.y + 0.45, text: `🪔+${addOil}`, color: '#ffd36e', t: -0.15 });
   }
 }
 
@@ -588,7 +591,7 @@ const HELP = `
 <p>👆 <b>スワイプ</b>で移動（押したままで歩き続ける）<br>
 👆 <b>タップ</b>でその方向に1歩<br>
 敵に向かって進むと攻撃。階段に乗ると次の階へ。</p>
-<p>🪔 灯油は1歩ごとに減り、少なくなると見える範囲が狭まる。尽きると体力を削られる。レベルが上がると灯油が補充され、照らせる範囲も広がる。</p>
+<p>🪔 灯油は1歩ごとに減り、少なくなると見える範囲が狭まる。尽きると体力を削られる。レベルが上がると灯油が40補充され、照らせる範囲も広がる。</p>
 <div class="legend">
 <span>🧪 回復薬</span><span>💣 爆弾（周囲2マス）</span>
 <span>🪔 灯油 +60</span><span>📜 地図の巻物</span>
