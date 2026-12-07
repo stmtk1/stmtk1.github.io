@@ -158,7 +158,7 @@ const RULES = {
   calm:     { name: '静寂の階',   ch: '🌙', desc: '敵の眠りが深く、すぐ隣に来るまで起きない' },
 };
 
-// 罠（灯りで近く=2.5マス以内を照らすと見つかる。見つけた罠は踏んでも作動しない）
+// 罠（灯りで照らした2.5マス以内の罠は、毎ターン確率で見つかる。見つけた罠は踏んでも作動しない）
 const TRAPS = {
   spike: { name: 'トゲの罠',   ch: '📍', desc: '3＋階数÷2のダメージ' },
   gas:   { name: '毒ガスの罠', ch: '☁️', desc: '毒（5ターン、毎ターン1ダメージ）' },
@@ -180,7 +180,7 @@ const isMerchantFloor = d => d % 4 === 3;
 
 const CLASSES = {
   warrior: { name: '剣士', ch: '⚔️', desc: '体力と攻撃が高く、正面から戦える。', hp: 26, atk: 4, def: 1, oil: 110, potions: 2, bombs: 0 },
-  thief:   { name: '盗賊', ch: '🗝️', desc: '灯油が多く、敵の攻撃を25%でかわす。爆弾2個を持って出発。', hp: 18, atk: 3, def: 0, oil: 150, potions: 1, bombs: 2, dodge: 0.25 },
+  thief:   { name: '盗賊', ch: '🗝️', desc: '灯油が多く、敵の攻撃を25%でかわす。罠を見つけやすい。爆弾2個を持って出発。', hp: 18, atk: 3, def: 0, oil: 150, potions: 1, bombs: 2, dodge: 0.25 },
   mage:    { name: '魔術師', ch: '🔮', desc: '灯りが1マス広く、爆弾の威力が1.5倍。階を降りるたびに爆弾を1個作る。体は弱い。', hp: 18, atk: 3, def: 0, oil: 120, potions: 2, bombs: 2, light: 1, bombMul: 1.5, bombPerFloor: 1 },
   hunter:  { name: '狩人', ch: '🏹', desc: '狩人の弓を装備して出発し、遠距離攻撃のダメージが1.3倍。投げ星6個も持つ。', hp: 20, atk: 3, def: 0, oil: 130, potions: 1, bombs: 0, stars: 6, startEq: 'bow', rangedMul: 1.3 },
   priest:  { name: '僧侶', ch: '📿', desc: '階を降りるたびにHPが30%回復し、毒を受けない。攻撃はやや弱い。', hp: 22, atk: 2, def: 1, oil: 130, potions: 1, bombs: 0, floorHeal: 0.3, noPoison: true },
@@ -587,7 +587,28 @@ function newFloor(depth) {
   }
   // 商人・宝箱・イベント
   S.npcs = [];
-  const placeNpc = (kind, extra) => { const q = freeIn(pick(others)); if (q) S.npcs.push(Object.assign({ kind, x: q[0], y: q[1] }, extra)); return q; };
+  // 置き物は通り道をふさがない場所に置く（鍵のない宝箱が細い通路にあると、階段へ行けなくなるため）
+  const reach = blocked => {
+    const seen = new Set([idx(start.cx, start.cy)]), q = [idx(start.cx, start.cy)];
+    for (let h = 0; h < q.length; h++) {
+      const x = q[h] % W, y = (q[h] / W) | 0;
+      for (const [dx, dy] of DIRS) {
+        const ni = idx(x + dx, y + dy);
+        if (inB(x + dx, y + dy) && map[ni] !== WALL && !blocked.has(ni) && !seen.has(ni)) { seen.add(ni); q.push(ni); }
+      }
+    }
+    return seen.size;
+  };
+  const placeNpc = (kind, extra) => {
+    for (let t = 0; t < 8; t++) {
+      const q = freeIn(pick(others)); if (!q) return null;
+      const b = new Set(S.npcs.map(n => idx(n.x, n.y))), before = reach(b);
+      b.add(idx(q[0], q[1]));
+      if (reach(b) !== before - 1) continue;
+      S.npcs.push(Object.assign({ kind, x: q[0], y: q[1] }, extra)); return q;
+    }
+    return null;
+  };
   if (!isGuardFloor(depth)) {
     if (isMerchantFloor(depth)) placeNpc('merchant', { stock: makeStock(depth) });
     if (rnd() < 0.5) {
@@ -772,12 +793,7 @@ function computeFov() {
       if (!S.seen[i]) S.seen[i] = 1;
     }
   }
-  // 近くを照らすと罠と隠し部屋の亀裂が見つかる
-  for (const t of S.traps || []) {
-    if (!t.found && vis[idx(t.x, t.y)] > 0 && Math.hypot(t.x - px, t.y - py) <= 2.5) {
-      t.found = true; log(`${TRAPS[t.kind].ch} ${TRAPS[t.kind].name}を見つけた。（見つけた罠は踏んでも作動しない）`, 'warn');
-    }
-  }
+  // 近くを照らすと隠し部屋の亀裂が見つかる（罠は searchTraps で、確率で見つかる）
   const sc = S.secret;
   if (sc && !sc.found && vis[idx(sc.door[0], sc.door[1])] > 0 && Math.hypot(sc.door[0] - px, sc.door[1] - py) <= 2.5) {
     sc.found = true; log('壁にかすかな亀裂がある……押せば開きそうだ。', 'good');
@@ -1235,7 +1251,17 @@ function returnHome() {
   setTimeout(showEnd, 300);
 }
 
-function endTurn() {
+// 罠探し: 照らしている2.5マス以内の罠は、1ターンごとに確率で見つかる。待つ（調べる）と見つけやすい
+const TRAP_FIND = 0.15, TRAP_FIND_WAIT = 0.6, TRAP_FIND_THIEF = 0.15;
+function searchTraps(waited) {
+  const p = S.p;
+  const chance = (waited ? TRAP_FIND_WAIT : TRAP_FIND) + (CLASSES[S.cls] && baseCls() === 'thief' ? TRAP_FIND_THIEF : 0);
+  for (const t of S.traps || []) {
+    if (t.found || !(vis[idx(t.x, t.y)] > 0) || Math.hypot(t.x - p.x, t.y - p.y) > 2.5) continue;
+    if (rnd() < chance) { t.found = true; log(`${TRAPS[t.kind].ch} ${TRAPS[t.kind].name}を見つけた。（見つけた罠は踏んでも作動しない）`, 'warn'); }
+  }
+}
+function endTurn(waited = false) {
   const p = S.p;
   S.turns++;
   if (p.cd) for (const k in p.cd) if (p.cd[k] > 0) p.cd[k]--;
@@ -1259,6 +1285,7 @@ function endTurn() {
     return afterTurn();
   }
   computeFov();
+  searchTraps(waited);
   if (!isBossFloor(S.depth) && S.turns % (S.rule === 'swarm' ? 10 : 20) === 0) spawnWanderer();
   enemiesAct();
   if (!S.over) petAct();
@@ -1750,7 +1777,7 @@ function useBomb() {
 function waitTurn() {
   if (!S || S.over || busy) return;
   if (S.p.hp < S.p.maxHp && S.turns % 2 === 0) S.p.hp++;
-  endTurn();
+  endTurn(true);
 }
 
 // ---------- rendering ----------
@@ -2030,7 +2057,7 @@ function showRules(back) {
 <ul><li><b>スワイプ</b>：その方向へ移動。指を離さなければ歩き続ける（敵が見えたら止まる）</li>
 <li><b>タップ</b>：自分から見てタップした方向へ1歩</li>
 <li>敵のいる方向へ進むと<b>攻撃</b>。何をしても1ターン進み、そのあと敵が動く</li>
-<li>⏳待つ：その場で1ターン休む（2ターンに1回HP+1）</li>
+<li>⏳待つ：その場で1ターン休む（2ターンに1回HP+1）。周りの罠も調べる（見つけやすくなる）</li>
 <li>🎒持ち物袋：拾った薬や巻物を選んで使う</li>
 <li>☰メニュー：地図・装備・覚えた技の確認、帰還、あきらめる</li></ul>
 <h3>灯油と視界</h3>
@@ -2104,7 +2131,8 @@ function showRules(back) {
 <li>🐕 仲間は自分についてきて、隣の敵を自動で攻撃する。敵に狙われることもあり、HPが0になるといなくなる。階を降りるとHPが10回復し、深い階ほど強くなる。仲間のいるマスへ進むと入れ替わる</li>
 <li>賭けの祠の結果：攻撃+1・防御+1・装備品・60G（当たり）／毒・敵が2体出る・灯油-30（はずれ）</li></ul>
 <h3>罠と隠し部屋</h3>
-<ul><li>罠は見えないが、灯りで<b>2.5マス以内</b>を照らすと見つかる。<b>見つけた罠は踏んでも作動しない</b></li>
+<ul><li>罠は見えない。灯りで照らしている<b>2.5マス以内</b>の罠は、1ターンごとに<b>${Math.round(TRAP_FIND * 100)}%</b>で見つかる。⏳待つと周りを調べるので<b>${Math.round(TRAP_FIND_WAIT * 100)}%</b>に上がる。盗賊（と忍）はどちらも+${Math.round(TRAP_FIND_THIEF * 100)}%</li>
+<li><b>見つけた罠は踏んでも作動しない</b>（画面に表示される）。見つけていない罠を踏むと作動して消える。怪しい通路では待って調べてから進むとよい</li>
 ${Object.values(TRAPS).map(t => `<li>${t.ch} ${t.name}：${t.desc}</li>`).join('')}
 <li>壁の向こうに<b>隠し部屋</b>がある階もある。近くを照らすと壁に黄色い亀裂が見え、その壁に向かって進むと開く。中には装備品などがある</li></ul>
 <h3>特殊な階</h3>

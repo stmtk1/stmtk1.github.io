@@ -51,6 +51,7 @@ pnpm test:e2e -g "商人"
 - `edge-cases.test.ts` … 使えない条件・境界値・古いセーブからの再開
 - `synth.test.ts` … 装備の合成
 - `difficulty.test.ts` … 難易度・縛り・統計・折りたたみ
+- `balance.test.ts` … バランス計測のボットと集計、置き物が通り道をふさがないこと
 - `upgrades.test.ts` … 永続強化の上限・費用・新しい強化の効果
 
 ### E2E テスト（`tests/e2e/`、Playwright）
@@ -68,6 +69,15 @@ pnpm test:e2e -g "商人"
 - 主要画面のスクリーンショットを `test-results/screenshots/<画面サイズ>/` に保存
 
 `playwright install` を使わず手元の Chromium で動かしたいときは、`PLAYWRIGHT_CHROMIUM_PATH=/path/to/chrome pnpm test:e2e` のように指定します。
+
+## バランスを計測する
+
+```sh
+pnpm balance                          # 職業別・難易度別・縛り別に、各条件 100 回ずつ自動で遊ばせて表にする
+pnpm balance --runs 30 --only class   # 職業別だけを 30 回ずつ（短時間）
+```
+
+同じ引数なら同じ結果になるので、数値を変える前後で比べられます。ボットの遊び方・表の見方・目安は [`docs/balance.md`](docs/balance.md) を見てください。
 
 ## ブラウザで確認する
 

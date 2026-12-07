@@ -10,7 +10,8 @@
     "test:coverage": "node --experimental-strip-types --test --experimental-test-coverage --test-coverage-include='dungeon/**' tests/unit/*.test.ts",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
-    "typecheck": "tsc --noEmit --pretty false"
+    "typecheck": "tsc --noEmit --pretty false",
+    "balance": "node --experimental-strip-types scripts/balance.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
