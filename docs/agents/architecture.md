@@ -68,7 +68,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
         ├─ incapacitated(): 麻痺・睡眠中ならターンだけ進める
         ├─ 行動の処理（攻撃・移動・stepOn・置き物とのやりとり など）
         └─ endTurn()
-              ├─ S.turns++、技の待ち時間 -1、灯油 -1（節約なら 2 ターンに 1）、灯りが 0 なら 4 ターンごとに闇ダメージ
+              ├─ S.turns++、技の待ち時間 -1、灯油 -1（節約なら 2 ターンに 1）、灯りが 0 なら `DARK_EVERY`（2）ターンごとに闇ダメージ
               ├─ 毒・構え・麻痺・混乱・睡眠のカウントダウン
               ├─ 階段の上 / 落とし穴 → newFloor(depth + 1) → afterTurn()
               ├─ computeFov()、20 ターン（群れの階は 10）ごとに spawnWanderer()

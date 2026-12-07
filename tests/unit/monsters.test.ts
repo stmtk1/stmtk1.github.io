@@ -153,9 +153,16 @@ test("警報の罠で敵がすべて目を覚まし、2体湧く", () => {
   assert.equal(g.run("S.enemies.length"), 3);
 });
 
-test("灯りが消えると4ターンごとに闇でダメージ", () => {
+test("灯りが消えると2ターンごとに闇でダメージ", () => {
   const g = start();
   g.run("S.p.oil = 0; S.turns = 0; S.p.hp = 20");
   for (let i = 0; i < 4; i++) g.run("endTurn()");
-  assert.equal(g.run("S.p.hp"), 19);
+  assert.equal(g.run("S.p.hp"), 18);
+});
+
+test("灯油が0のまま待ち続けると、HPは減る一方になる", () => {
+  const g = start();
+  g.run("S.enemies = []; S.p.oil = 0; S.turns = 0; S.p.hp = 20");
+  for (let i = 0; i < 10; i++) g.run("waitTurn()");
+  assert.equal(g.run("S.p.hp"), 15);
 });
