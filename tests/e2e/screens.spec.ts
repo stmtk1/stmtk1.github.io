@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { collectErrors, expectNoHorizontalOverflow, game, openTitle, overlayButton, startAdventure } from "./support.ts";
+import { collectErrors, expectNoHorizontalOverflow, game, openTitle, openTitleMore, overlayButton, startAdventure } from "./support.ts";
 
 test("タイトルの各画面（強化・図鑑・設定・遊び方）を開いて戻れる", async ({ page }) => {
   const errors = collectErrors(page);
   await openTitle(page);
-  for (const [label, title] of [["強化", "強化"], ["図鑑・実績", "図鑑・実績"], ["設定", "設定"], ["遊び方・ルール解説", "遊び方・ルール解説"]]) {
+  await expect(overlayButton(page, "⚙️ 設定")).toHaveCount(0);
+  await openTitleMore(page);
+  for (const [label, title] of [["強化", "強化"], ["図鑑・実績", "図鑑・実績"], ["📊 統計", "統計"], ["⚙️ 設定", "設定"], ["遊び方・ルール解説", "遊び方・ルール解説"]]) {
     await overlayButton(page, label).tap();
     await expect(page.locator("#ovTitle")).toHaveText(title);
     await expectNoHorizontalOverflow(page);
@@ -29,11 +31,13 @@ test("永続強化を買うと欠片が減り、次の冒険のHPが増える", 
 
 test("設定で効果音をオフにすると、再読み込みしても保たれる", async ({ page }) => {
   await openTitle(page);
-  await overlayButton(page, "設定").tap();
+  await openTitleMore(page);
+  await overlayButton(page, "⚙️ 設定").tap();
   await overlayButton(page, "効果音をオフにする").tap();
   await expect(page.locator("#ovBody")).toContainText("効果音：オフ");
   await page.reload();
-  await overlayButton(page, "設定").tap();
+  await openTitleMore(page);
+  await overlayButton(page, "⚙️ 設定").tap();
   await expect(page.locator("#ovBody")).toContainText("効果音：オフ");
 });
 
@@ -64,6 +68,7 @@ test("階段を降りると次の階へ進む", async ({ page }) => {
 
 test("ルール解説に職業・上位ジョブ・ジョブ専用の技が載っている", async ({ page }) => {
   await openTitle(page);
+  await openTitleMore(page);
   await overlayButton(page, "遊び方・ルール解説").tap();
   const body = page.locator("#ovBody");
   for (const text of ["上位ジョブ（転職）", "ジョブ専用の技", "狩人", "僧侶", "剣聖", "聖者", "狙撃", "復活の加護"]) {

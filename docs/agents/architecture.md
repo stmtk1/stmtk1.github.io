@@ -55,7 +55,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 8. **視界**: `lightRadius()`、`los()`、`computeFov()`（`vis` 配列と `S.seen` を更新）、`visible(x, y)`。
 9. **行動とルール**: `enemyAt`・`npcAt`・`petAt`・`blockedAt`、`eqStat`・`eqMod`・`eqPlus`・`pAtk`・`pDef`、`dmgCalc`、`incapacitated`、`playerAct`、`stepOn`、金貨・商人・置き物（`addGold`・`makeStock`・`buy`・`showShop`・`interact`・`spawnNear`）、仲間（`petScale`・`petAct`・`hurtPet`）、`playerHit`・`killEnemy`・`gainXp`・`pickUp`、装備（`setEquip`・`takeEquip`・`offerEquip`・`curEquip`・`showEquipOffer`）、踏破（`showClearChoice`・`returnHome`）、ターン進行（`endTurn`・`afterTurn`・`spawnWanderer`）、技（`useSkill`・`learnSkill`・`skillChoices`・`showSkillPick`）、転職（`canPromote`・`showPromote`・`promote`）、`hurtPlayer`、敵（`enemiesAct`・`wander`・`enemyAttack`）、遠距離（`shotFx`・`nearestTarget`・`fireRange`・`rangedMul`・`fire`）、道具（`useOil`・`usePotion`・`showBag`・`showBagItem`・`useBagItem`・`applyBag`・`enhanceSlot`・`uncurseAll`・`useBomb`・`waitTurn`）。
 10. **描画**: `cv`・`ctx`・`ts`（1 マスの CSS px）・`dpr`、`popups`・`explosion`・`busy`・`flashes`、`resize()`、`popup`・`flash`・`bump`、`drawEmoji`、`frame(now)`（`requestAnimationFrame` のループ）。
-11. **UI**: `$`（`getElementById`）、`updateHud`・`renderSkills`、`showOverlay`・`hideOverlay`、`showSettings`、`monTraits`・`showRules`、`bestHtml`・`recStr`、`showTitle`、`resume`、`chooseClass`、`showUpgrades`、`showCollection`、`showEnd`、メニュー（`#menuBtn` のハンドラ）、`showMap`。
+11. **UI**: `$`（`getElementById`）、`updateHud`・`renderSkills`、`showOverlay`・`hideOverlay`、`showSettings`、`monTraits`・`showRules`、`bestHtml`・`recStr`、折りたたみ（`fold`・`foldH3`）、`showTitle(more)`（「▼ 図鑑・統計・設定・ルール」で開閉、`titleMore`）、`resume`、`chooseClass`・`showDifficulty`、`showUpgrades`、`showCollection`・`showStats`、`showEnd`、メニュー `showMenu(more)`（「▼ 中断・あきらめる」で開閉、装備・技は `<details>`）、`showMap`。
 12. **入力**: タッチ（`touchstart`/`touchmove`/`touchend`、`SWIPE = 22`px、`startDir`・`stopRepeat`・`dirOf`・`tapAt`）、マウス（`mousedown` → `tapAt`）、キーボード（`keydown`）、ボタンのクリック。
 13. **起動**: `resize()`・`requestAnimationFrame(frame)`・`showTitle()`、Service Worker の登録。
 
@@ -116,6 +116,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 | `killer` | string | 倒された相手の名前 |
 | `newAch` | string[] | この冒険で達成した実績 |
 | `earned` | number | この冒険でもらった欠片 |
+| `diff` / `chal` | string / object | 難易度（`DIFFS` のキー）と縛り `{ halfOil: true, ... }`。古いセーブは `resume()` が `'normal'`・`{}` を補う |
 | `upg` | object | 冒険中に効く永続強化の段階 `{ xp, shard, lantern }`（`newGame()` 時点。古いセーブにはない＝0） |
 | `rng` | number | 保存時の `rngState`（再開後も同じ乱数列を続ける） |
 
@@ -135,7 +136,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 | `bag` | 持ち物袋 `{ kind: 'mpotion' \| 'mscroll', t }[]`（最大 `BAG_MAX = 8`） |
 | `skills` / `cd` | 覚えた技のキー / 使う技の残り待ち時間 |
 | `eq` | `{ weapon, armor, charm }`（`EQUIPS` のキーか `null`） |
-| `eqm` | `{ weapon: { plus, cursed }, armor: ..., charm: ... }`（装備中の強化値と呪い） |
+| `eqm` | `{ weapon: { plus, cursed, seals }, armor: ..., charm: ... }`（装備中の強化値・呪い・合成の印。`seals` は古いセーブにない） |
 
 ### 古いセーブとの互換
 
@@ -155,6 +156,8 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 | `ach` | 達成した実績 `{ id: 'YYYY-MM-DD' }` |
 | `daily` | 今日の迷宮の日ごとの最高記録 `{ 'YYYY-MM-DD': { score, depth, won, turns, cls } }` |
 | `runs` | 冒険を始めた回数 |
+| `diff` / `chal` | 次の冒険の難易度と縛り（`showDifficulty` で変える） |
+| `stats` | 統計 `defaultStats()` の形（`runs`・`wins`・`deepest`・`turns`・`kills`・`maxLv`・`byClass`・`byDiff`・`killers`）。`finishRun` → `recordStats` が更新 |
 
 自己ベストは `localStorage['tomoshibi-best-v1']`（`{ score, depth, won, turns, lv }`）。評価は `runScore()`: 踏破していれば `1000 + 階 × 20 − ターン / 1000`、していなければ `階 × 10`。
 

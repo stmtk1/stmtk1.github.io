@@ -132,7 +132,7 @@ test("商人の装備品は1つ限りで、買うと強化値0・呪いなしで
   g.run("buy(S.npcs[0], 6)");
   const slot = g.run("EQUIPS[S.npcs[0].stock[6].eq].slot");
   assert.equal(g.run(`S.p.eq.${slot}`), g.run("S.npcs[0].stock[6].eq"));
-  assert.deepEqual(g.run(`S.p.eqm.${slot}`), { plus: 0, cursed: false });
+  assert.deepEqual(g.run(`S.p.eqm.${slot}`), { plus: 0, cursed: false, seals: [] });
   assert.equal(g.run("S.npcs[0].stock[6].sold"), true);
 });
 

@@ -81,10 +81,12 @@ test('古い形式のセーブ（職業・装備・罠なし）でも再開で�
 test('中断してタイトルへ戻ってもセーブは残り、あきらめると消える', () => {
   const g = start();
   g.run(`document.getElementById('menuBtn').click()`);
-  g.press('中断');
+  g.press('▼ 中断・あきらめる');
+  g.press('中断してタイトルへ');
   assert.ok(g.store['tomoshibi-save-v1']);
   g.press('続きから');
   g.run(`document.getElementById('menuBtn').click()`);
+  g.press('▼ 中断・あきらめる');
   g.press('あきらめて');
   assert.equal(g.store['tomoshibi-save-v1'], undefined);
 });
