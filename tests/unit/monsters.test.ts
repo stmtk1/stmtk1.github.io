@@ -153,9 +153,60 @@ test("警報の罠で敵がすべて目を覚まし、2体湧く", () => {
   assert.equal(g.run("S.enemies.length"), 3);
 });
 
-test("灯りが消えると4ターンごとに闇でダメージ", () => {
+test("灯りが消えると2ターンごとに闇でダメージ", () => {
   const g = start();
   g.run("S.p.oil = 0; S.turns = 0; S.p.hp = 20");
   for (let i = 0; i < 4; i++) g.run("endTurn()");
-  assert.equal(g.run("S.p.hp"), 19);
+  assert.equal(g.run("S.p.hp"), 18);
+});
+
+test("自然に湧く敵は1つの階で12体まで（群れの階は24体）", () => {
+  const g = start();
+  g.run("S.rule = null; S.floorTurn = 0; S.turns = 20; S.spawned = 0; S.enemies = []");
+  for (let i = 1; i <= 14; i++) g.run(`S.turns = ${20 * i}; naturalSpawn()`);
+  assert.equal(g.run("S.spawned"), 12);
+  assert.ok(g.run("S.enemies.length") <= 12);
+  g.run("S.turns = 21; S.spawned = 0; naturalSpawn()");
+  assert.equal(g.run("S.spawned"), 0, "20ターンごとでなければ湧かない");
+  g.run("S.rule = 'swarm'; S.spawned = 12; S.turns = 10; naturalSpawn()");
+  assert.equal(g.run("S.spawned"), 13, "群れの階は10ターンごとで上限24");
+  g.run("S.spawned = 24; S.turns = 30; naturalSpawn()");
+  assert.equal(g.run("S.spawned"), 24);
+});
+
+test("同じ階に300ターン以上いると、湧く間隔が半分になり上限もなくなる（警告は1階に1回）", () => {
+  const g = start();
+  g.run("S.rule = null; S.floorTurn = 0; S.spawned = 12; S.turns = 290; naturalSpawn()");
+  assert.equal(g.run("S.spawned"), 12, "300ターン前は上限のまま");
+  g.run("S.turns = 300; naturalSpawn(); S.turns = 310; naturalSpawn()");
+  assert.equal(g.run("S.spawned"), 14, "10ターンごとに湧く");
+  assert.equal(g.run("S.logs.filter(l => l.msg.includes('闇の気配')).length"), 1);
+  g.run("S.rule = 'swarm'; S.turns = 315; naturalSpawn()");
+  assert.equal(g.run("S.spawned"), 15, "群れの階で長居すると5ターンごと");
+  g.run("newFloor(2)");
+  assert.deepEqual(g.run("[S.floorTurn, S.spawned]"), [315, 0], "階を降りると数え直す");
+});
+
+test("湧きの記録がない古いセーブでも再開でき、再開した時点から長居を数える", () => {
+  const g = start();
+  g.run("S.turns = 900; delete S.floorTurn; delete S.spawned; save(); S = null; resume(loadSave())");
+  assert.equal(g.run("S.floorTurn"), 900);
+  assert.equal(g.run("lingering()"), false);
+  g.run("delete S.floorTurn; S.rule = null; S.turns = 20; naturalSpawn()");
+  assert.equal(g.run("S.spawned"), 1, "floorTurn がなくても動く");
+});
+
+test("通常の敵は出始める階より深いほど強く、伸びは MON_GROWTH 倍（防御は2階ごとに+1）", () => {
+  const g = start();
+  assert.equal(g.run("MON_GROWTH"), 2);
+  const base = g.run("makeMonster('rat', 0, 0, 1)");
+  const deep = g.run("makeMonster('rat', 0, 0, 3)");
+  const rat = g.run("MONSTERS.rat");
+  assert.equal(base.hp, Math.round(rat.hp * 1.25));
+  assert.equal(deep.hp, Math.round((rat.hp + 2 * 2 * 2) * 1.25));
+  assert.equal(deep.atk, rat.atk + Math.round(2 * 2 * 0.75));
+  assert.equal(deep.def, rat.def + 1);
+  assert.equal(g.run("makeMonster('rat', 0, 0, 0).hp"), base.hp, "出始める階より浅くても弱くはならない");
+  g.run("showRules(() => {})");
+  assert.match(g.el("ovBody").innerHTML, /1階深くなるごとに、HPがおよそ\+5\.0、攻撃が\+1\.5、防御は2階ごとに\+1/);
 });

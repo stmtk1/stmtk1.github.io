@@ -1,5 +1,5 @@
 // オフラインでも遊べるようにキャッシュする。更新時は VERSION を上げる。
-const VERSION = 'tomoshibi-v17';
+const VERSION = 'tomoshibi-v18';
 const FILES = ['./', 'index.html', 'style.css', 'game.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

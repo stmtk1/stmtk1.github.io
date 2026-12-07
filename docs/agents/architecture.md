@@ -53,7 +53,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 6. **迷宮の生成**: `idx`・`inB`・`tile`・`walkable`、`genFloor(depth)`、`bfs(map, sx, sy)`、`makeMonster`、`kindsFor(depth)`、`randomEquip`・`rollEquip`・`rollBag`、`initIds`・`isKnown`・`bagName`・`identify`、`newFloor(depth)`、`newGame(cls, mode)`。
 7. **保存と記録**: `save()`・`loadSave()`・`getBest()`・`finishRun()`・`runScore()`・`recordBest()`、`log()`。
 8. **視界**: `lightRadius()`、`los()`、`computeFov()`（`vis` 配列と `S.seen` を更新）、`visible(x, y)`。
-9. **行動とルール**: `enemyAt`・`npcAt`・`petAt`・`blockedAt`、`eqStat`・`eqMod`・`eqPlus`・`pAtk`・`pDef`、`dmgCalc`、`incapacitated`、`playerAct`、`stepOn`、金貨・商人・置き物（`addGold`・`makeStock`・`buy`・`showShop`・`interact`・`spawnNear`）、仲間（`petScale`・`petAct`・`hurtPet`）、`playerHit`・`killEnemy`・`gainXp`・`pickUp`、装備（`setEquip`・`takeEquip`・`offerEquip`・`curEquip`・`showEquipOffer`）、踏破（`showClearChoice`・`returnHome`）、ターン進行（`endTurn`・`afterTurn`・`spawnWanderer`）、技（`useSkill`・`learnSkill`・`skillChoices`・`showSkillPick`）、転職（`canPromote`・`showPromote`・`promote`）、`hurtPlayer`、敵（`enemiesAct`・`wander`・`enemyAttack`）、遠距離（`shotFx`・`nearestTarget`・`fireRange`・`rangedMul`・`fire`）、道具（`useOil`・`usePotion`・`showBag`・`showBagItem`・`useBagItem`・`applyBag`・`enhanceSlot`・`uncurseAll`・`useBomb`・`waitTurn`）。
+9. **行動とルール**: `enemyAt`・`npcAt`・`petAt`・`blockedAt`、`eqStat`・`eqMod`・`eqPlus`・`pAtk`・`pDef`、`dmgCalc`、`incapacitated`、`playerAct`、`stepOn`、金貨・商人・置き物（`addGold`・`makeStock`・`buy`・`showShop`・`interact`・`spawnNear`）、仲間（`petScale`・`petAct`・`hurtPet`）、`playerHit`・`killEnemy`・`gainXp`・`pickUp`、装備（`setEquip`・`takeEquip`・`offerEquip`・`curEquip`・`showEquipOffer`）、踏破（`showClearChoice`・`returnHome`）、ターン進行（`endTurn`・`afterTurn`・`naturalSpawn`・`lingering`・`spawnWanderer`）、技（`useSkill`・`learnSkill`・`skillChoices`・`showSkillPick`）、転職（`canPromote`・`showPromote`・`promote`）、`hurtPlayer`、敵（`enemiesAct`・`wander`・`enemyAttack`）、遠距離（`shotFx`・`nearestTarget`・`fireRange`・`rangedMul`・`fire`）、道具（`useOil`・`usePotion`・`showBag`・`showBagItem`・`useBagItem`・`applyBag`・`enhanceSlot`・`uncurseAll`・`useBomb`・`waitTurn`）。
 10. **描画**: `cv`・`ctx`・`ts`（1 マスの CSS px）・`dpr`、`popups`・`explosion`・`busy`・`flashes`、`resize()`、`popup`・`flash`・`bump`、`drawEmoji`、`frame(now)`（`requestAnimationFrame` のループ）。
 11. **UI**: `$`（`getElementById`）、`updateHud`・`renderSkills`、`showOverlay`・`hideOverlay`、`showSettings`、`monTraits`・`showRules`、`bestHtml`・`recStr`、折りたたみ（`fold`・`foldH3`）、`showTitle(more)`（「▼ 図鑑・統計・設定・ルール」で開閉、`titleMore`）、`resume`、`chooseClass`・`showDifficulty`、`showUpgrades`、`showCollection`・`showStats`、`showEnd`、メニュー `showMenu(more)`（「▼ 中断・あきらめる」で開閉、装備・技は `<details>`）、`showMap`。
 12. **入力**: タッチ（`touchstart`/`touchmove`/`touchend`、`SWIPE = 22`px、`startDir`・`stopRepeat`・`dirOf`・`tapAt`）、マウス（`mousedown` → `tapAt`）、キーボード（`keydown`）、ボタンのクリック。
@@ -68,10 +68,10 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
         ├─ incapacitated(): 麻痺・睡眠中ならターンだけ進める
         ├─ 行動の処理（攻撃・移動・stepOn・置き物とのやりとり など）
         └─ endTurn()
-              ├─ S.turns++、技の待ち時間 -1、灯油 -1（節約なら 2 ターンに 1）、灯りが 0 なら 4 ターンごとに闇ダメージ
+              ├─ S.turns++、技の待ち時間 -1、灯油 -1（節約なら 2 ターンに 1）、灯りが 0 なら `DARK_EVERY`（2）ターンごとに闇ダメージ
               ├─ 毒・構え・麻痺・混乱・睡眠のカウントダウン
               ├─ 階段の上 / 落とし穴 → newFloor(depth + 1) → afterTurn()
-              ├─ computeFov()、20 ターン（群れの階は 10）ごとに spawnWanderer()
+              ├─ computeFov()、searchTraps()、naturalSpawn()（`SPAWN_EVERY` 20 ターン・群れの階は 10 ごとに spawnWanderer。1 階 `SPAWN_CAP` 12 体まで、`LINGER` 300 ターン以上の長居で間隔半分・上限なし）
               ├─ enemiesAct()、petAct()、computeFov()
               └─ afterTurn()
                     ├─ HP 0 → S.over、ゲームオーバー画面（showEnd）を予約
@@ -118,6 +118,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 | `earned` | number | この冒険でもらった欠片 |
 | `diff` / `chal` | string / object | 難易度（`DIFFS` のキー）と縛り `{ halfOil: true, ... }`。古いセーブは `resume()` が `'normal'`・`{}` を補う |
 | `upg` | object | 冒険中に効く永続強化の段階 `{ xp, shard, lantern }`（`newGame()` 時点。古いセーブにはない＝0） |
+| `floorTurn` / `spawned` / `lingerWarned` | number | この階に来たときの `turns`・この階で自然に湧いた数・長居の警告を出した階（`newFloor` で設定。古いセーブは `resume` が `floorTurn = turns`） |
 | `rng` | number | 保存時の `rngState`（再開後も同じ乱数列を続ける） |
 
 プレイヤー `S.p`:

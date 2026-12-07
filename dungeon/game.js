@@ -154,7 +154,7 @@ function eqFullDesc(it) {
 const RULES = {
   dark:     { name: '暗闇の階',   ch: '🌑', desc: '灯りの届く範囲が1.5マス狭い' },
   treasure: { name: '宝物庫の階', ch: '👑', desc: '敵が5体多いが、アイテムが3つ多く装備品も必ずある' },
-  swarm:    { name: '群れの階',   ch: '🐾', desc: '敵が湧く間隔が半分（10ターンごと）' },
+  swarm:    { name: '群れの階',   ch: '🐾', desc: '敵が湧く間隔が半分（10ターンごと）で、湧く上限も2倍' },
   calm:     { name: '静寂の階',   ch: '🌙', desc: '敵の眠りが深く、すぐ隣に来るまで起きない' },
 };
 
@@ -180,7 +180,7 @@ const isMerchantFloor = d => d % 4 === 3;
 
 const CLASSES = {
   warrior: { name: '剣士', ch: '⚔️', desc: '体力と攻撃が高く、正面から戦える。', hp: 26, atk: 4, def: 1, oil: 110, potions: 2, bombs: 0 },
-  thief:   { name: '盗賊', ch: '🗝️', desc: '灯油が多く、敵の攻撃を25%でかわす。罠を見つけやすい。爆弾2個を持って出発。', hp: 18, atk: 3, def: 0, oil: 150, potions: 1, bombs: 2, dodge: 0.25 },
+  thief:   { name: '盗賊', ch: '🗝️', desc: '灯油が多く、敵の攻撃を25%でかわす。罠を見つけやすい。爆弾2個を持って出発。', hp: 21, atk: 3, def: 0, oil: 150, potions: 1, bombs: 2, dodge: 0.25 },
   mage:    { name: '魔術師', ch: '🔮', desc: '灯りが1マス広く、爆弾の威力が1.5倍。階を降りるたびに爆弾を1個作る。体は弱い。', hp: 18, atk: 3, def: 0, oil: 120, potions: 2, bombs: 2, light: 1, bombMul: 1.5, bombPerFloor: 1 },
   hunter:  { name: '狩人', ch: '🏹', desc: '狩人の弓を装備して出発し、遠距離攻撃のダメージが1.3倍。投げ星6個も持つ。', hp: 20, atk: 3, def: 0, oil: 130, potions: 1, bombs: 0, stars: 6, startEq: 'bow', rangedMul: 1.3 },
   priest:  { name: '僧侶', ch: '📿', desc: '階を降りるたびにHPが30%回復し、毒を受けない。攻撃はやや弱い。', hp: 22, atk: 2, def: 1, oil: 130, potions: 1, bombs: 0, floorHeal: 0.3, noPoison: true },
@@ -470,6 +470,8 @@ function bfs(map, sx, sy, passAll) {
   return dist;
 }
 
+// 通常の敵が、出始める階より深いほど強くなる度合い（1 = 元の伸び）
+const MON_GROWTH = 2;
 function makeMonster(kind, x, y, depth) {
   const m = MONSTERS[kind];
   let hp, atk, def;
@@ -477,8 +479,8 @@ function makeMonster(kind, x, y, depth) {
     const k = Math.max(0, depth - (m.boss ? 10 : 5)); // 深い階ほど強くなる
     hp = Math.round(m.hp * (1 + k * 0.12)); atk = m.atk + Math.round(k * 0.6); def = m.def + Math.floor(k / 4);
   } else {
-    const bonus = Math.max(0, depth - m.min);
-    hp = Math.round((m.hp + bonus * 2) * 1.25); atk = m.atk + Math.round(bonus * 0.75); def = m.def + (bonus >> 2);
+    const bonus = Math.max(0, depth - m.min) * MON_GROWTH;
+    hp = Math.round((m.hp + bonus * 2) * 1.25); atk = m.atk + Math.round(bonus * 0.75); def = m.def + (Math.floor(bonus) >> 2);
   }
   const dm = curDiff().mon;
   if (dm !== 1) { hp = Math.max(1, Math.round(hp * dm)); atk = Math.max(1, Math.round(atk * dm)); }
@@ -538,6 +540,7 @@ function newFloor(depth) {
   S.map = map; S.depth = depth;
   S.seen = new Array(W * H).fill(0);
   S.enemies = []; S.items = []; S.traps = []; S.secret = secret; S.fall = false; S.beacons = [];
+  S.floorTurn = S.turns; S.spawned = 0; // 湧きの上限と長居の判定用
   S.rule = depth >= 2 && !isGuardFloor(depth) && rnd() < 0.35 ? pick(Object.keys(RULES)) : null;
   const start = rooms[0];
   S.p.x = start.cx; S.p.y = start.cy; S.p.vx = S.p.x; S.p.vy = S.p.y;
@@ -1269,7 +1272,7 @@ function endTurn(waited = false) {
     if (!(hasSkill('thrift') || eqStat('oilSave')) || S.turns % 2 === 0) p.oil--;
     if (p.oil === 20) log('灯りが弱くなってきた……', 'warn');
     if (p.oil === 0) log('灯りが消えた！ 闇が体を蝕む。', 'bad');
-  } else if (S.turns % 4 === 0) {
+  } else if (S.turns % DARK_EVERY === 0) {
     hurtPlayer(1, '闇');
   }
   if (p.poison > 0 && cls().noPoison) { p.poison = 0; log('祈りの力で毒が消えた。', 'good'); }
@@ -1286,7 +1289,7 @@ function endTurn(waited = false) {
   }
   computeFov();
   searchTraps(waited);
-  if (!isBossFloor(S.depth) && S.turns % (S.rule === 'swarm' ? 10 : 20) === 0) spawnWanderer();
+  if (!isBossFloor(S.depth)) naturalSpawn();
   enemiesAct();
   if (!S.over) petAct();
   computeFov();
@@ -1302,6 +1305,20 @@ function afterTurn() {
   else if (!S.over && S.picks > 0 && !busy) setTimeout(showSkillPick, 250);
 }
 
+// 灯油0の闇のダメージの間隔・待つ回復の間隔（灯油0では回復しない）
+const DARK_EVERY = 2, REST_EVERY = 3;
+// 自然に湧く敵は1階につき SPAWN_CAP 体まで。同じ階に LINGER ターン以上いると、間隔が半分になり上限もなくなる
+const SPAWN_EVERY = 20, SPAWN_CAP = 12, LINGER = 300;
+const lingering = () => S.turns - (S.floorTurn ?? S.turns) >= LINGER;
+function naturalSpawn() {
+  const linger = lingering();
+  const every = (S.rule === 'swarm' ? SPAWN_EVERY / 2 : SPAWN_EVERY) / (linger ? 2 : 1);
+  const cap = SPAWN_CAP * (S.rule === 'swarm' ? 2 : 1);
+  if (S.turns % every !== 0 || (!linger && (S.spawned || 0) >= cap)) return;
+  if (linger && S.lingerWarned !== S.depth) { S.lingerWarned = S.depth; log('闇の気配が濃くなってきた……長居は危ない。', 'warn'); }
+  S.spawned = (S.spawned || 0) + 1;
+  spawnWanderer();
+}
 // 時間がたつと、見えない場所に敵が湧く
 function spawnWanderer() {
   const kinds = kindsFor(S.depth);
@@ -1776,7 +1793,7 @@ function useBomb() {
 
 function waitTurn() {
   if (!S || S.over || busy) return;
-  if (S.p.hp < S.p.maxHp && S.turns % 2 === 0) S.p.hp++;
+  if (S.p.hp < S.p.maxHp && S.p.oil > 0 && S.turns % REST_EVERY === 0) S.p.hp++;
   endTurn(true);
 }
 
@@ -2057,19 +2074,20 @@ function showRules(back) {
 <ul><li><b>スワイプ</b>：その方向へ移動。指を離さなければ歩き続ける（敵が見えたら止まる）</li>
 <li><b>タップ</b>：自分から見てタップした方向へ1歩</li>
 <li>敵のいる方向へ進むと<b>攻撃</b>。何をしても1ターン進み、そのあと敵が動く</li>
-<li>⏳待つ：その場で1ターン休む（2ターンに1回HP+1）。周りの罠も調べる（見つけやすくなる）</li>
+<li>⏳待つ：その場で1ターン休む（${REST_EVERY}ターンに1回HP+1。<b>灯油が0のときは回復しない</b>）。周りの罠も調べる（見つけやすくなる）</li>
 <li>🎒持ち物袋：拾った薬や巻物を選んで使う</li>
 <li>☰メニュー：地図・装備・覚えた技の確認、帰還、あきらめる</li></ul>
 <h3>灯油と視界</h3>
 <ul><li>灯油は1ターンごとに1減る。残りが多いほど遠くまで見える（100超:5.5マス／51〜100:4.5／21〜50:3.5／1〜20:2.5）</li>
-<li>灯油が0になると視界は1.5マスになり、4ターンごとにHPが1減る</li>
+<li>灯油が0になると視界は1.5マスになり、<b>${DARK_EVERY}ターンごとにHPが1減る</b>。待っても回復しないので、急いで灯油か階段を探す</li>
 <li>レベルが上がるごとに照らせる範囲が+0.25マス（最大+1.5）。夜目・梟の瞳・灯火の槍・魔術師でさらに広がる</li>
 <li>一度通った場所とその周りは、灯りの外でも明るく残る</li></ul>
 <h3>戦闘</h3>
 <ul><li>ダメージ＝攻撃−相手の防御±1（最低1）</li>
 <li>敵の攻撃は10%でかわせる（盗賊25%、影の外套+15%）</li>
 <li>毒：毎ターン1ダメージ（回復薬・癒しの灯で治る）</li>
-<li>敵は灯りの中に入るか近づくと目を覚まし、追いかけてくる。20ターンごとに見えない場所で1体湧く</li></ul>
+<li>敵は灯りの中に入るか近づくと目を覚まし、追いかけてくる。${SPAWN_EVERY}ターンごとに見えない場所で1体湧く（1つの階で${SPAWN_CAP}体まで）</li>
+<li>同じ階に<b>${LINGER}ターン</b>以上いると「闇の気配」が濃くなり、湧く間隔が半分になって上限もなくなる</li></ul>
 <h3>レベルアップと技</h3>
 <p>経験値がたまるとレベルアップ：最大HP+6、HP+12回復、攻撃+1（3レベルごとに防御+1）、灯油+40（最大量も増える）。さらに<b>3つの中から技をひとつ覚える</b>。</p>
 <p><b>使う技</b>（画面下のボタン。使うと数ターン使えない）</p><ul>${sk('active')}</ul>
@@ -2087,6 +2105,7 @@ function showRules(back) {
 <li>🏹 狩人の弓を装備すると、🎯が🏹になり何度でも矢を射てる（攻撃力×1）</li>
 <li>🐸👺 のように離れた場所から撃ってくる敵もいる。灯りの外からは撃ってこない</li></ul>
 <h3>敵</h3>
+<p>敵は出始める階（B○F〜）より深い階で出るほど強い。1階深くなるごとに、HPがおよそ+${(2 * 1.25 * MON_GROWTH).toFixed(1)}、攻撃が+${(0.75 * MON_GROWTH).toFixed(1)}、防御は${Math.ceil(4 / MON_GROWTH)}階ごとに+1。</p>
 <ul>${Object.values(MONSTERS).map(m => `<li>${m.ch} ${m.name}：${monTraits(m) || '特徴なし'}${m.min ? `（B${m.min}F〜）` : ''}</li>`).join('')}</ul>
 <h3>アイテム</h3>
 <ul><li>🧪 回復薬：HPを12＋最大HPの30%回復、毒も治る</li>
@@ -2219,6 +2238,7 @@ function resume(saved) {
   if (!S.p.bag) S.p.bag = [];
   if (!S.ids) S.ids = initIds();
   if (!S.diff) S.diff = 'normal';
+  if (S.floorTurn === undefined) S.floorTurn = S.turns; // 古いセーブ: 再開した時点からこの階の長居を数える
   if (!S.chal) S.chal = {};
   if (S.won && !S.returned && S.depth === MAX_FLOOR && !S.enemies.some(e => e.kind === 'boss') && !S.map.includes(STAIRS)) {
     // 旧バージョンで踏破済みのセーブ: 階段を出しておく

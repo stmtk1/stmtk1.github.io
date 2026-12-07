@@ -115,12 +115,18 @@ test("爆弾：誰もいなくても使え、3体以上倒すと実績", () => {
   assert.ok(g.run("!!META.ach.bomb3"));
 });
 
-test("待つ：HPが満タンなら回復しない。2ターンに1回だけ回復する", () => {
+test("待つ：3ターンに1回だけ回復し、HPが満タン・灯油が0なら回復しない", () => {
   const g = start();
   g.run("S.turns = 1; S.p.hp = 5; waitTurn()");
-  assert.equal(g.run("S.p.hp"), 5, "奇数ターンは回復しない");
+  assert.equal(g.run("S.p.hp"), 5, "3の倍数のターンでないと回復しない");
+  g.run("waitTurn()");
+  assert.equal(g.run("S.p.hp"), 5);
   g.run("waitTurn()");
   assert.equal(g.run("S.p.hp"), 6);
+  g.run("S.turns = 3; S.p.hp = S.p.maxHp; waitTurn()");
+  assert.equal(g.run("S.p.hp === S.p.maxHp"), true, "満タンなら増えない");
+  g.run("S.turns = 6; S.p.hp = 5; S.p.oil = 0; waitTurn()");
+  assert.equal(g.run("S.p.hp"), 5, "灯油が0なら回復しない");
 });
 
 test("持ち物袋：空のとき・使えるもの・巻物の文言、未鑑定でない品は名前だけ", () => {
