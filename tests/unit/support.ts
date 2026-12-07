@@ -1,0 +1,211 @@
+// ブラウザなしで dungeon/game.js を動かすための最小限の環境。
+// DOM・Canvas・localStorage などを何もしない偽物に置き換えて、Node の vm で読み込む。
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const gameCode = fs.readFileSync(path.join(root, "dungeon", "game.js"), "utf8");
+
+type Listener = (ev: { preventDefault(): void }) => void;
+
+export type FakeElement = {
+  id: string;
+  innerHTML: string;
+  textContent: string;
+  disabled: boolean;
+  className: string;
+  dataset: Record<string, string>;
+  style: Record<string, string>;
+  children: FakeElement[];
+  classList: { add(c: string): void; remove(c: string): void; contains(c: string): boolean };
+  addEventListener(type: string, fn: Listener): void;
+  dispatch(type: string, ev?: object): void;
+  click(): void;
+  appendChild(c: FakeElement): FakeElement;
+  [key: string]: unknown;
+};
+
+// どんなプロパティを読んでも・呼んでも壊れない何もしないオブジェクト（Canvas の描画などに使う）
+function noop(): unknown {
+  const f = function () {
+    return proxy;
+  };
+  const proxy: unknown = new Proxy(f, {
+    get: (_t, k) => (k === Symbol.toPrimitive ? () => 0 : k === "length" ? 0 : proxy),
+    set: () => true,
+    apply: () => proxy,
+  });
+  return proxy;
+}
+
+function fakeElement(id: string): FakeElement {
+  const listeners: Record<string, Listener[]> = {};
+  const classes = new Set<string>();
+  let html = "";
+  const el: FakeElement = {
+    id,
+    innerHTML: "",
+    textContent: "",
+    disabled: false,
+    className: "",
+    dataset: {},
+    style: {},
+    children: [],
+    classList: {
+      add: (c) => void classes.add(c),
+      remove: (c) => void classes.delete(c),
+      contains: (c) => classes.has(c),
+    },
+    addEventListener(type, fn) {
+      (listeners[type] ??= []).push(fn);
+    },
+    dispatch(type, ev = {}) {
+      (listeners[type] ?? []).forEach((fn) => fn(Object.assign({ preventDefault() {} }, ev)));
+    },
+    click() {
+      el.dispatch("click");
+    },
+    appendChild(c) {
+      el.children.push(c);
+      return c;
+    },
+    querySelector: () => fakeElement("q"),
+    querySelectorAll: () => [],
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 600 }),
+    getContext: () => noop(),
+    width: 390,
+    height: 600,
+    scrollTop: 0,
+  };
+  // innerHTML を空にしたら子要素も消す（overlay のボタン一覧用）
+  Object.defineProperty(el, "innerHTML", {
+    get: () => html,
+    set: (v: string) => {
+      html = v;
+      if (v === "") el.children = [];
+    },
+  });
+  return el;
+}
+
+export type Game = {
+  /** ゲーム内のグローバル（S, newGame など）を使う式を評価する。オブジェクトは JSON で複製して返す */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  run(src: string): any;
+  el(id: string): FakeElement;
+  store: Record<string, string>;
+  /** 予約された setTimeout（演出待ち）をすべて実行する */
+  flushTimers(): void;
+  clearTimers(): void;
+  /** オーバーレイのボタンを押す（label の一部で探す） */
+  press(label: string): void;
+  /** オーバーレイのボタンを探す（label の一部で。exact: true なら完全一致） */
+  button(label: string, exact?: boolean): FakeElement;
+  overlayTitle(): string;
+  overlayShown(): boolean;
+};
+
+export function loadGame({ seed = 1 }: { seed?: number } = {}): Game {
+  const elements: Record<string, FakeElement> = {};
+  const store: Record<string, string> = {};
+  let timers: Array<() => void> = [];
+  // テストを決定的にするため Math.random をシード付きにする
+  let r = seed >>> 0;
+  const rand = () => {
+    r = (r + 0x6d2b79f5) >>> 0;
+    let t = r;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const math = Object.create(Math);
+  math.random = rand;
+  const document = {
+    getElementById: (id: string) => (elements[id] ??= fakeElement(id)),
+    createElement: (tag: string) => fakeElement(tag),
+    addEventListener() {},
+  };
+  const ctx: Record<string, unknown> = {
+    Math: math, JSON, console, Object, Array, Set, Map, Proxy, Float32Array, Uint8Array, Promise, Date,
+    String, Number, Boolean, RegExp, Symbol, Error,
+    document,
+    window: { addEventListener() {}, devicePixelRatio: 1, AudioContext: undefined },
+    navigator: {},
+    localStorage: {
+      getItem: (k: string) => (k in store ? store[k] : null),
+      setItem: (k: string, v: unknown) => {
+        store[k] = String(v);
+      },
+      removeItem: (k: string) => {
+        delete store[k];
+      },
+      clear: () => {
+        for (const k in store) delete store[k];
+      },
+    },
+    performance: { now: () => 0 },
+    requestAnimationFrame() {},
+    setTimeout(fn: () => void) {
+      timers.push(fn);
+      return timers.length;
+    },
+    clearTimeout() {},
+    setInterval() {
+      return 0;
+    },
+    clearInterval() {},
+  };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(gameCode, ctx, { filename: "game.js" });
+
+  const g: Game = {
+    // vm の中と外でプロトタイプが違うため、オブジェクトは JSON で複製して返す
+    run: (src) => {
+      const v = vm.runInContext(src, ctx);
+      return v && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v;
+    },
+    el: (id) => document.getElementById(id),
+    store,
+    flushTimers() {
+      let n = 0;
+      while (timers.length && n++ < 100) {
+        const t = timers;
+        timers = [];
+        t.forEach((fn) => fn());
+      }
+    },
+    clearTimers() {
+      timers = [];
+    },
+    button(label, exact = false) {
+      const buttons = g.el("ovButtons").children;
+      const btn = buttons.find((b) => (exact ? b.textContent === label : String(b.textContent).includes(label)));
+      if (!btn) throw new Error(`button not found: ${label} / ${buttons.map((b) => b.textContent).join(", ")}`);
+      return btn;
+    },
+    press(label) {
+      g.button(label).click();
+    },
+    overlayTitle: () => String(g.el("ovTitle").textContent),
+    overlayShown: () => g.el("overlay").classList.contains("show"),
+  };
+  return g;
+}
+
+type StartOptions = { seed?: number; cls?: string; mode?: string; clear?: boolean };
+
+/** 新しいゲームを始めた状態を作る（clear: false でなければ敵・罠・アイテムを消す） */
+export function start(opts: StartOptions = {}): Game {
+  const g = loadGame({ seed: opts.seed ?? 1 });
+  g.run(`hideOverlay(); newGame(${JSON.stringify(opts.cls ?? "warrior")}, ${JSON.stringify(opts.mode ?? "normal")});`);
+  if (opts.clear !== false) g.run("S.enemies = []; S.traps = []; S.items = [];");
+  return g;
+}
+
+/** プレイヤーの (dx,dy) 先を床にして、その座標を返す */
+export function floorAt(g: Game, dx: number, dy: number): [number, number] {
+  return g.run(`(() => { const x = S.p.x + ${dx}, y = S.p.y + ${dy}; S.map[idx(x, y)] = FLOOR; return [x, y]; })()`);
+}
