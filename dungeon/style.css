@@ -70,3 +70,16 @@ html, body {
 .panel li { margin: 3px 0; }
 #hud .row { flex-wrap: wrap; row-gap: 2px; gap: 10px; }
 #gold { color: #ffd76e; font-size: 13px; }
+
+/* 折りたたみ（ルール解説・図鑑・メニューなど） */
+#ovBody details { border-top: 1px solid #2b2433; }
+#ovBody details:last-of-type { border-bottom: 1px solid #2b2433; }
+#ovBody summary { list-style: none; cursor: pointer; min-height: 40px; display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: bold; color: #ffcf6e; -webkit-tap-highlight-color: transparent; }
+#ovBody summary::-webkit-details-marker { display: none; }
+#ovBody summary::before { content: '▶'; font-size: 11px; color: #b0a58f; }
+#ovBody details[open] > summary::before { content: '▼'; }
+#ovBody details > :not(summary) { margin-top: 4px; }
+/* 統計の表 */
+table.stats { width: 100%; border-collapse: collapse; font-size: 13px; margin: 4px 0 8px; }
+table.stats td, table.stats th { padding: 4px 6px; border-bottom: 1px solid #2b2433; text-align: left; }
+table.stats th { color: #b0a58f; font-weight: normal; }

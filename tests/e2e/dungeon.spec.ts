@@ -87,9 +87,16 @@ test("メニューから地図とルール解説を開いて戻れる", async ({
   await page.locator("#menuBtn").tap();
   await overlayButton(page, "ルール解説").tap();
   const body = page.locator("#ovBody");
-  for (const heading of ["操作", "持ち物袋と未鑑定アイテム", "装備の強化と呪い", "金貨と商人", "保存"]) {
-    await expect(body.locator("h3", { hasText: heading })).toHaveCount(1);
+  for (const heading of ["操作", "持ち物袋と未鑑定アイテム", "装備の強化と呪い", "装備の合成", "金貨と商人", "難易度と縛り", "保存"]) {
+    await expect(body.locator("summary", { hasText: heading })).toHaveCount(1);
   }
+  // 見出しを押すと開き、もう一度押すとたたむ
+  const section = body.locator("details", { has: page.locator("summary", { hasText: "装備の合成" }) });
+  await expect(section.locator("li").first()).toBeHidden();
+  await section.locator("summary").tap();
+  await expect(section.locator("li").first()).toBeVisible();
+  await section.locator("summary").tap();
+  await expect(section.locator("li").first()).toBeHidden();
   // 長い解説はパネルの中でスクロールして最後まで読める
   const lastButton = page.locator("#ovButtons button").last();
   await lastButton.scrollIntoViewIfNeeded();
@@ -152,6 +159,8 @@ test("中断してタイトルへ戻り、続きから同じ場所で再開で�
   const saved = await game<{ x: number; y: number; turns: number }>(page, "({ x: S.p.x, y: S.p.y, turns: S.turns })");
 
   await page.locator("#menuBtn").tap();
+  await expect(overlayButton(page, "中断してタイトルへ")).toHaveCount(0);
+  await overlayButton(page, "▼ 中断・あきらめる").tap();
   await overlayButton(page, "中断してタイトルへ").tap();
   await expect(page.locator("#ovTitle")).toHaveText("灯火の迷宮");
 

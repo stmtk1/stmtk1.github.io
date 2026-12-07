@@ -97,6 +97,7 @@ pnpm test:e2e --project=mobile-390x844
 - **乱数は必ず `rnd()` / `ri(a, b)` / `pick(arr)` を使う。** `Math.random()` を直接使うと「今日の迷宮」（同じ日なら全員同じ迷宮）が壊れる。例外は見た目だけの演出と、技の候補選び（`skillChoices`）のように迷宮の配置に影響しないもの。
 - データは定数テーブル（`MONSTERS`・`ITEMS`・`EQUIPS`・`SKILLS`・`CLASSES`・`TRAPS`・`RULES`・`NPCS`・`MPOTIONS`・`MSCROLLS`・`UPGRADES`・`ACHS`）に寄せ、処理はキーで分岐する。新しい種類を足すときはまずテーブルに足し、ルール解説・図鑑がテーブルから自動生成されることを利用する。
 - 1 ターンを消費する行動は、最後に `endTurn()` を呼ぶ（敵の行動・灯油の消費・状態異常・保存・HUD 更新まで進む）。使えなかったときは `endTurn()` を呼ばず、`log()` で理由を出して `updateHud()` だけ呼ぶ（ターンを進めない）。
+- 長い本文は `<h3>` 見出しで区切り `foldH3(html)`、1 つの塊は `fold(title, html, open)` で折りたたむ（`<details>`）。タイトルやメニューのボタンが増えたら、`showTitle(more)`・`showMenu(more)` のように「▼ …」で開閉する形にし、画面を長くしない。
 - オーバーレイ（ダイアログ）は `showOverlay(title, html, buttons)` を使う。`buttons` は `[ラベル, 押したときの関数, 主ボタンか, 無効か]` の配列。押すと自動で閉じてから関数が呼ばれる。オーバーレイ表示中は `busy === true` で、行動系の関数は何もしない。
 - メッセージは `log(msg, 'good' | 'bad' | 'warn')`、マス上の浮き文字は `popup(x, y, text, color)`、効果音は `sfx(name)`（`SOUNDS` のキー）、振動は `vibe(ms or pattern)`。
 - 状態を変えたら、ターンを進めない処理でも `save()` と `updateHud()` を呼ぶ（例: 商人での買い物）。

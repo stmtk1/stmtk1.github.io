@@ -119,10 +119,24 @@ function plusDesc(slot, n) {
   if (!n) return '';
   return slot === 'weapon' ? `攻撃${plusStr(n)}` : slot === 'armor' ? `防御${plusStr(n)}` : `最大HP${plusStr(n * PLUS_HP)}`;
 }
-// it: { eq, plus, cursed, known }
+// 合成: 見つけた装備の特殊な力（印）を、いまの装備に受け継がせる
+const SEAL_KEYS = ['light', 'dodge', 'oilSave', 'vamp', 'crit', 'ranged'];
+const SEAL_MAX = 3, SYNTH_PLUS_MAX = 5;
+const hasSeal = id => SEAL_KEYS.some(k => EQUIPS[id][k]);
+function sealDesc(id) {
+  const e = EQUIPS[id], t = [];
+  if (e.light) t.push(`灯り+${e.light}マス`);
+  if (e.dodge) t.push(`回避+${Math.round(e.dodge * 100)}%`);
+  if (e.oilSave) t.push('灯油の減り半分');
+  if (e.vamp) t.push(`倒すとHP+${e.vamp}`);
+  if (e.crit) t.push(`会心+${Math.round(e.crit * 100)}%`);
+  if (e.ranged) t.push('🎯で何度でも矢を射る');
+  return t.join('・');
+}
+// it: { eq, plus, cursed, known, seals }
 function eqLabel(it) {
-  const e = EQUIPS[it.eq];
-  return `${e.ch} ${e.name}${it.known === false ? '？' : plusStr(it.plus || 0)}${it.known !== false && it.cursed ? '（呪）' : ''}`;
+  const e = EQUIPS[it.eq], seals = it.seals || [];
+  return `${e.ch} ${e.name}${it.known === false ? '？' : plusStr(it.plus || 0)}${seals.length ? `［${seals.map(id => EQUIPS[id].ch).join('')}］` : ''}${it.known !== false && it.cursed ? '（呪）' : ''}`;
 }
 function eqFullDesc(it) {
   const e = EQUIPS[it.eq];
@@ -132,6 +146,7 @@ function eqFullDesc(it) {
     if (it.plus) t.push(`強化${plusStr(it.plus)}（${plusDesc(e.slot, it.plus)}）`);
     if (it.cursed) t.push('呪われていて外せない');
   }
+  for (const id of it.seals || []) t.push(`印${EQUIPS[id].ch}（${sealDesc(id)}）`);
   return t.join('・');
 }
 
@@ -197,6 +212,21 @@ const UPGRADES = {
   ward:    { name: '守りの護符', ch: '🧿', desc: '冒険ごとに一度、倒れてもHP30%で復活', max: 1, cost: () => 150 },
 };
 
+// 難易度（敵のHPと攻撃の倍率・欠片の倍率）。今日の迷宮はいつも「ふつう」
+const DIFFS = {
+  easy:   { name: 'やさしい',   ch: '🌱', desc: '敵のHPと攻撃が25%低い。欠片×0.5',  mon: 0.75, shard: 0.5 },
+  normal: { name: 'ふつう',     ch: '🕯️', desc: 'いつもの迷宮。欠片×1',              mon: 1,    shard: 1 },
+  hard:   { name: 'むずかしい', ch: '🔥', desc: '敵のHPと攻撃が30%高い。欠片×1.5',  mon: 1.3,  shard: 1.5 },
+  abyss:  { name: '奈落',       ch: '💀', desc: '敵のHPと攻撃が60%高い。欠片×2',    mon: 1.6,  shard: 2 },
+};
+// 縛り（チャレンジ）。1つにつき欠片+30%（足し算）。今日の迷宮では使えない
+const CHALLENGES = {
+  halfOil:  { name: '灯油半分',   ch: '🛢️', desc: '初期灯油と灯油の上限が半分', bonus: 0.3 },
+  noPotion: { name: '回復薬なし', ch: '🚫', desc: '回復薬（🧪）を使えない。拾ったり宝箱で得た回復薬は灯油+20に変わり、商人も売ってくれない', bonus: 0.3 },
+  noUpg:    { name: '強化なし',   ch: '⛓️', desc: '永続強化が効かない', bonus: 0.3 },
+  dark:     { name: '常闇',       ch: '🌑', desc: '灯りの範囲がいつも1マス狭い', bonus: 0.3 },
+};
+
 const ACHS = [
   { id: 'kill1',         name: 'はじめの一歩',   desc: '敵を1体倒す' },
   { id: 'b5',            name: '中層へ',         desc: 'B5Fに到達する' },
@@ -235,6 +265,12 @@ ACHS.push(
   { id: 'deep20',  name: '底なしの迷宮', desc: 'B20Fに到達する' },
   { id: 'secret',  name: '隠し部屋',     desc: '隠し部屋を見つける' },
   { id: 'equip3',  name: '全身装備',     desc: '武器・防具・装飾品をそろえる' },
+);
+ACHS.push(
+  { id: 'synth',      name: '合成の手ほどき', desc: '装備を合成する' },
+  { id: 'seal3',      name: '三つの印',       desc: '印を3つ持つ装備を作る' },
+  { id: 'hard_clear', name: '試練の踏破者',   desc: 'むずかしい以上で踏破する' },
+  { id: 'chal_clear', name: '縛りの達人',     desc: '縛りをつけて踏破する' },
 );
 
 // ---------- 技 ----------
@@ -323,7 +359,9 @@ function vibe(pattern) {
 }
 ['touchstart', 'mousedown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (!META.settings || META.settings.sound !== false) audio(); }, { once: true, passive: true }));
 
-function defaultMeta() { return { settings: { sound: true, vibe: true }, shards: 0, totalShards: 0, upg: {}, kills: {}, items: {}, ach: {}, daily: {}, totalKills: 0, runs: 0 }; }
+function defaultMeta() { return { settings: { sound: true, vibe: true }, shards: 0, totalShards: 0, upg: {}, kills: {}, items: {}, ach: {}, daily: {}, totalKills: 0, runs: 0, diff: 'normal', chal: {}, stats: defaultStats() }; }
+// 統計（冒険を終えるたびに finishRun で記録。この版より前の冒険は入らない）
+function defaultStats() { return { runs: 0, wins: 0, deepest: 0, turns: 0, kills: 0, maxLv: 0, byClass: {}, byDiff: {}, killers: {} }; }
 function loadMeta() {
   try { const m = JSON.parse(localStorage.getItem(META_KEY)); if (m) return Object.assign(defaultMeta(), m); } catch (e) {}
   return defaultMeta();
@@ -355,6 +393,12 @@ function strSeed(str) {
 
 let S = null; // game state
 const cls = () => (S && CLASSES[S.cls]) || OLD_CLASS;
+const curDiff = () => (S && DIFFS[S.diff]) || DIFFS.normal;
+const chal = k => !!(S && S.chal && S.chal[k]);
+const chalKeys = c => Object.keys(CHALLENGES).filter(k => c && c[k]);
+// 冒険の終わりにもらう欠片の倍率（難易度×(1+縛りの合計)）
+const shardMul = (d, c) => (DIFFS[d] || DIFFS.normal).shard * (1 + chalKeys(c).reduce((a, k) => a + CHALLENGES[k].bonus, 0));
+const diffLabel = (d, c) => `${(DIFFS[d] || DIFFS.normal).ch}${(DIFFS[d] || DIFFS.normal).name}${chalKeys(c).map(k => `・${CHALLENGES[k].ch}${CHALLENGES[k].name}`).join('')}`;
 // 上位ジョブなら元の職業（ジョブ専用の技・実績に使う）
 const baseCls = () => (S && CLASSES[S.cls] && CLASSES[S.cls].base) || (S && S.cls);
 
@@ -436,6 +480,8 @@ function makeMonster(kind, x, y, depth) {
     const bonus = Math.max(0, depth - m.min);
     hp = Math.round((m.hp + bonus * 2) * 1.25); atk = m.atk + Math.round(bonus * 0.75); def = m.def + (bonus >> 2);
   }
+  const dm = curDiff().mon;
+  if (dm !== 1) { hp = Math.max(1, Math.round(hp * dm)); atk = Math.max(1, Math.round(atk * dm)); }
   return { kind, x, y, hp, maxHp: hp, atk, def, awake: false, vx: x, vy: y };
 }
 
@@ -590,13 +636,20 @@ function newGame(clsKey = 'warrior', mode = 'normal') {
   const c = CLASSES[clsKey];
   const daily = mode === 'daily';
   rngState = (Math.random() * 4294967296) >>> 0;
-  const hp = c.hp + upLv('hp') * 3, oil = c.oil + upLv('oil') * 15;
+  // 今日の迷宮は全員同じ条件にするため、難易度と縛りを使わない
+  const diff = !daily && DIFFS[META.diff] ? META.diff : 'normal';
+  const ch = daily ? {} : Object.fromEntries(chalKeys(META.chal).map(k => [k, true]));
+  const lv = k => ch.noUpg ? 0 : upLv(k);
+  const hp = c.hp + lv('hp') * 3;
+  let oil = c.oil + lv('oil') * 15, maxOil = Math.max(160, oil + 40);
+  if (ch.halfOil) { oil = Math.floor(oil / 2); maxOil = Math.floor(maxOil / 2); }
   S = {
-    p: { x: 0, y: 0, vx: 0, vy: 0, hp, maxHp: hp, atk: c.atk + upLv('atk'), def: c.def + upLv('def'), lv: 1, xp: 0, next: 8,
-         oil, maxOil: Math.max(160, oil + 40), poison: 0, potions: c.potions + upLv('potion'), bombs: c.bombs + upLv('bomb'),
-         stars: (c.stars || 0) + upLv('star') * 3, gold: upLv('gold') * 15, ward: upLv('ward') },
+    p: { x: 0, y: 0, vx: 0, vy: 0, hp, maxHp: hp, atk: c.atk + lv('atk'), def: c.def + lv('def'), lv: 1, xp: 0, next: 8,
+         oil, maxOil, poison: 0, potions: ch.noPotion ? 0 : c.potions + lv('potion'), bombs: c.bombs + lv('bomb'),
+         stars: (c.stars || 0) + lv('star') * 3, gold: lv('gold') * 15, ward: lv('ward') },
     // 冒険中に効く強化は始めた時点の値を持たせる（途中でタイトルに戻って買っても、この冒険には効かない）
-    upg: { xp: upLv('xp'), shard: upLv('shard'), lantern: upLv('lantern') },
+    upg: { xp: lv('xp'), shard: lv('shard'), lantern: lv('lantern') },
+    diff, chal: ch,
     cls: clsKey, mode, date: daily ? todayStr() : null, picks: 0,
     depth: 1, turns: 0, kills: 0, logs: [], over: false, won: false, usedPotion: false,
   };
@@ -629,18 +682,33 @@ function finishRun() {
     unlock('clear');
     if (CLASSES[S.cls]) unlock('clear_' + baseCls());
     if (!S.usedPotion) unlock('nopotion');
+    if (S.diff === 'hard' || S.diff === 'abyss') unlock('hard_clear');
+    if (chalKeys(S.chal).length) unlock('chal_clear');
   }
+  recordStats();
   if (S.mode === 'daily') {
     unlock('daily');
     const prev = META.daily[S.date];
     const score = runScore();
     if (!prev || score > prev.score) META.daily[S.date] = { score, depth: S.depth, won: S.won, turns: S.turns, cls: S.cls };
   }
-  const earned = Math.floor((S.depth * 2 + S.kills + (S.won ? 30 : 0)) * (1 + runUp('shard') * 0.1));
+  const earned = Math.floor((S.depth * 2 + S.kills + (S.won ? 30 : 0)) * (1 + runUp('shard') * 0.1) * shardMul(S.diff, S.chal));
   META.shards += earned; META.totalShards += earned;
   S.earned = earned;
   saveMeta();
   recordBest();
+}
+
+function recordStats() {
+  const st = META.stats = Object.assign(defaultStats(), META.stats);
+  const won = S.won ? 1 : 0, c = CLASSES[S.cls] ? baseCls() : 'other', d = DIFFS[S.diff] ? S.diff : 'normal';
+  st.runs++; st.wins += won; st.turns += S.turns; st.kills += S.kills;
+  st.deepest = Math.max(st.deepest, S.depth); st.maxLv = Math.max(st.maxLv, S.p.lv);
+  const bc = st.byClass[c] = st.byClass[c] || { runs: 0, wins: 0, deepest: 0 };
+  bc.runs++; bc.wins += won; bc.deepest = Math.max(bc.deepest, S.depth);
+  const bd = st.byDiff[d] = st.byDiff[d] || { runs: 0, wins: 0 };
+  bd.runs++; bd.wins += won;
+  if (!S.returned && S.killer) st.killers[S.killer] = (st.killers[S.killer] || 0) + 1;
 }
 
 // 踏破 > 到達階 > 早さ の順に評価
@@ -663,7 +731,8 @@ function lightRadius() {
   if (S.rule === 'dark') base = Math.max(1.5, base - 1.5);
   // レベルが上がるほどランタンの扱いがうまくなり、少し遠くまで照らせる（灯りが消えると効果なし）
   const bonus = o > 0 ? Math.min(1.5, (S.p.lv - 1) * 0.25) + (cls().light || 0) + (hasSkill('owl') ? 1 : 0) + eqStat('light') + runUp('lantern') * 0.5 : 0;
-  return base + bonus;
+  // 縛り「常闇」はいつも1マス狭い（最低1マス）
+  return chal('dark') ? Math.max(1, base + bonus - 1) : base + bonus;
 }
 let vis = new Float32Array(W * H);
 function los(x0, y0, x1, y1) {
@@ -726,7 +795,12 @@ const blockedAt = (x, y) => !!(enemyAt(x, y) || npcAt(x, y) || petAt(x, y));
 function eqStat(k) {
   let v = 0;
   const eq = S && S.p.eq;
-  if (eq) for (const sl in eq) if (eq[sl] && EQUIPS[eq[sl]][k]) v += EQUIPS[eq[sl]][k];
+  if (eq) for (const sl in eq) {
+    if (!eq[sl]) continue;
+    if (EQUIPS[eq[sl]][k]) v += EQUIPS[eq[sl]][k];
+    // 合成で受け継いだ印（特殊な力だけ）
+    if (SEAL_KEYS.includes(k)) for (const id of eqMod(sl).seals || []) v += EQUIPS[id][k] || 0;
+  }
   return v;
 }
 const emptyMods = () => ({ weapon: { plus: 0, cursed: false }, armor: { plus: 0, cursed: false }, charm: { plus: 0, cursed: false } });
@@ -811,6 +885,7 @@ function makeStock(depth) {
     { kind: 'equip', eq, price: 60 + EQUIPS[eq].min * 8, once: true },
   ];
 }
+const stockLocked = it => it.kind === 'potion' && chal('noPotion');
 function stockLabel(it) {
   if (it.kind === 'equip') return `${EQUIPS[it.eq].ch} ${EQUIPS[it.eq].name}（${equipDesc(it.eq)}）`;
   if (it.kind === 'mscroll') return `📃 ${MSCROLLS[it.t].name}`;
@@ -818,13 +893,19 @@ function stockLabel(it) {
   if (it.kind === 'oil') return '🪔 灯油';
   return `${ITEMS[it.kind].ch} ${ITEMS[it.kind].name}`;
 }
+// 回復薬を1つ得る。縛り「回復薬なし」では灯油+20に変わる（false を返す）
+function addPotion() {
+  const p = S.p;
+  if (chal('noPotion')) { p.oil = Math.min(p.maxOil, p.oil + 20); log('回復薬は使えない縛り。灯油+20に変えた。'); return false; }
+  p.potions++; return true;
+}
 function buy(npc, i) {
   const p = S.p, it = npc.stock[i];
-  if (!it || it.sold || (p.gold || 0) < it.price) return;
+  if (!it || it.sold || (p.gold || 0) < it.price || stockLocked(it)) return;
   p.gold -= it.price;
   if (it.once) it.sold = true;
   switch (it.kind) {
-    case 'potion': p.potions++; break;
+    case 'potion': addPotion(); break;
     case 'oil': p.oils = (p.oils || 0) + 1; break;
     case 'bomb': p.bombs++; break;
     case 'star': p.stars = (p.stars || 0) + 3; break;
@@ -840,10 +921,10 @@ function buy(npc, i) {
 function showShop(npc) {
   const p = S.p;
   const body = `<p>「いらっしゃい。灯りの足しになるものはどうだい？」</p><p class="center">所持金 <b>${p.gold || 0}G</b></p>`;
-  const btns = npc.stock.map((it, i) => [`${stockLabel(it)}　${it.sold ? '売り切れ' : it.price + 'G'}`, () => {
+  const btns = npc.stock.map((it, i) => [`${stockLabel(it)}　${it.sold ? '売り切れ' : stockLocked(it) ? '縛りで買えない' : it.price + 'G'}`, () => {
     buy(npc, i); save(); updateHud();
     if (S.offerEquip) showEquipOffer(); else showShop(npc);
-  }, false, it.sold || (p.gold || 0) < it.price]);
+  }, false, it.sold || (p.gold || 0) < it.price || stockLocked(it)]);
   const g = p.gold || 0, back = () => { save(); updateHud(); showShop(npc); };
   const unknown = p.bag.find(b => !isKnown(b));
   btns.push([`🔍 鑑定（袋の未鑑定品1種類）　${SHOP_FEE.identify}G`, () => {
@@ -876,7 +957,7 @@ function interact(n) {
         S.items.push({ kind: 'equip', ...rollEquip(S.depth + 3), x: n.x, y: n.y });
         log('宝箱を開けた！ 装備品が入っていた。', 'good');
       } else {
-        addGold(30 + S.depth * 5, n.x, n.y); p.potions++;
+        addGold(30 + S.depth * 5, n.x, n.y); addPotion();
         log('宝箱を開けた！ 金貨と回復薬が入っていた。', 'good');
       }
       break;
@@ -1033,7 +1114,7 @@ function pickUp(it) {
   META.items[it.kind] = (META.items[it.kind] || 0) + 1; saveMeta();
   if (Object.keys(ITEMS).every(k => META.items[k])) unlock('collector');
   switch (it.kind) {
-    case 'potion': p.potions++; log('回復薬を拾った。'); break;
+    case 'potion': if (addPotion()) log('回復薬を拾った。'); break;
     case 'bomb': p.bombs++; log('爆弾を拾った。'); break;
     case 'gold': addGold(it.amt || 10); break;
     case 'key': p.keys = (p.keys || 0) + 1; log('宝箱の鍵を拾った。'); break;
@@ -1062,11 +1143,11 @@ function setEquip(slot, id, mod = { plus: 0, cursed: false }) {
   if (oh) { p.maxHp -= oh; p.hp = Math.max(1, Math.min(p.hp, p.maxHp)); }
   if (!p.eqm) p.eqm = emptyMods();
   p.eq[slot] = id;
-  p.eqm[slot] = { plus: mod.plus || 0, cursed: !!mod.cursed };
+  p.eqm[slot] = { plus: mod.plus || 0, cursed: !!mod.cursed, seals: (mod.seals || []).slice() };
   const nh = hpOf(id, p.eqm[slot]);
   if (nh) { p.maxHp = Math.max(1, p.maxHp + nh); p.hp = Math.max(1, Math.min(p.maxHp, p.hp + nh)); }
   if (p.eq.weapon && p.eq.armor && p.eq.charm) unlock('equip3');
-  return old ? { eq: old, plus: oldMod.plus, cursed: oldMod.cursed, known: true } : null;
+  return old ? { eq: old, plus: oldMod.plus, cursed: oldMod.cursed, seals: (oldMod.seals || []).slice(), known: true } : null;
 }
 function takeEquip(it) {
   const e = EQUIPS[it.eq];
@@ -1075,7 +1156,7 @@ function takeEquip(it) {
   META.equips[it.eq] = (META.equips[it.eq] || 0) + 1; saveMeta();
   const old = setEquip(e.slot, it.eq, it);
   if (old) S.items.push({ kind: 'equip', ...old, x: it.x, y: it.y });
-  const now = { eq: it.eq, plus: it.plus || 0, cursed: !!it.cursed, known: true };
+  const now = { eq: it.eq, plus: it.plus || 0, cursed: !!it.cursed, seals: it.seals || [], known: true };
   log(`${eqLabel(now)}を装備した。（${eqFullDesc(now)}）`, 'good');
   if (now.cursed) {
     log('ぞっとする冷たさ……呪われていた！ 外せない。', 'bad');
@@ -1087,6 +1168,31 @@ function offerEquip(it) {
   const e = EQUIPS[it.eq];
   if (!S.p.eq[e.slot]) { takeEquip(it); return; }
   S.offerEquip = it;
+}
+// 見つけた装備 it を、同じ種類のいまの装備に合成する（見つけた装備はなくなる）
+function synthResult(cur, it) {
+  const seals = (cur.seals || []).slice();
+  for (const id of [it.eq, ...(it.seals || [])]) if (id !== cur.eq && hasSeal(id) && !seals.includes(id) && seals.length < SEAL_MAX) seals.push(id);
+  // 同じ名前どうしなら+1。呪われた装備を混ぜると呪いとマイナスの強化値を受け継ぐ
+  let plus = cur.plus + (it.eq === cur.eq ? 1 : 0) + Math.min(0, it.plus || 0);
+  plus = Math.max(-3, Math.min(Math.max(SYNTH_PLUS_MAX, cur.plus), plus));
+  return { eq: cur.eq, plus, cursed: !!(cur.cursed || it.cursed), seals, known: true };
+}
+function synthEquip(it) {
+  const e = EQUIPS[it.eq], cur = curEquip(e.slot);
+  if (!cur || !S.items.includes(it)) return false;
+  const res = synthResult(cur, it);
+  S.items.splice(S.items.indexOf(it), 1);
+  META.equips = META.equips || {};
+  META.equips[it.eq] = (META.equips[it.eq] || 0) + 1; saveMeta();
+  setEquip(e.slot, cur.eq, res);
+  const gained = res.seals.filter(id => !(cur.seals || []).includes(id));
+  log(`${eqLabel({ ...it, known: true })}を合成した。→ ${eqLabel(res)}${gained.length ? `（印${gained.map(id => EQUIPS[id].ch).join('')}を受け継いだ）` : ''}`, 'good');
+  sfx('level'); unlock('synth');
+  if (it.cursed) { log('混ぜた装備は呪われていた！ 呪いまで受け継いでしまった。', 'bad'); vibe(60); unlock('cursed'); }
+  if (res.seals.length >= SEAL_MAX) unlock('seal3');
+  if (res.plus >= 3) unlock('plus3');
+  return true;
 }
 function curEquip(slot) {
   const id = S.p.eq[slot];
@@ -1101,9 +1207,11 @@ function showEquipOffer() {
   const body = `<p>${SLOT_NAME[e.slot]}を見つけた。</p>
 <p><b>新しい：${eqLabel(it)}</b><br>${eqFullDesc(it)}</p>
 <p>いまの：${eqLabel(cur)}<br>${eqFullDesc(cur)}</p>
-<p><small>${stuck ? '<span style="color:#ff8a7a">いまの装備は呪われていて外せない。解呪の巻物か商人の解呪で外せるようになる。</span>' : '持ち替えると、いまの装備はこの場所に置いていく。'}</small></p>`;
+<p><small>${stuck ? '<span style="color:#ff8a7a">いまの装備は呪われていて外せない。解呪の巻物か商人の解呪で外せるようになる。</span>' : '持ち替えると、いまの装備はこの場所に置いていく。'}</small></p>
+<p><small>🔗 合成すると、新しい装備はなくなり、いまの装備が${hasSeal(it.eq) && it.eq !== cur.eq ? `印${e.ch}（${sealDesc(it.eq)}）を受け継ぐ` : '印は増えない'}${it.eq === cur.eq ? '。同じ名前なので強化値+1' : ''}。新しい装備が呪われていたら呪いも受け継ぐ。</small></p>`;
   showOverlay('装備品', body, [
     ['持ち替える', () => { S.offerEquip = null; takeEquip(it); save(); updateHud(); }, true, stuck],
+    ['🔗 合成する', () => { S.offerEquip = null; synthEquip(it); save(); updateHud(); }],
     ['置いていく', () => { S.offerEquip = null; save(); }, stuck],
   ]);
 }
@@ -1979,6 +2087,12 @@ function showRules(back) {
 <li>呪いは📃解呪の巻物か、商人の🕯️解呪（${SHOP_FEE.uncurse}G）で解ける。解くとマイナスの強化値は0に戻り、外せるようになる</li>
 <li>📃強化の巻物や商人の⚒️鍛冶（${SHOP_FEE.smith}G）で、装備中の1つを+1できる（最大+3）。呪われた装備も強化できるが、呪いは残る</li>
 <li>商人が売る装備は強化値0で、呪われていない</li></ul>
+<h3>装備の合成</h3>
+<ul><li>装備中のものと同じ種類（武器・防具・装飾品）の装備を見つけたら、「持ち替える」「置いていく」のほかに<b>🔗 合成する</b>を選べる。見つけた装備はなくなり、いまの装備に力を受け継がせる</li>
+<li>見つけた装備が特殊な力（${SEAL_KEYS.map(k => ({ light: '灯り', dodge: '回避', oilSave: '灯油の節約', vamp: '吸収', crit: '会心', ranged: '矢を射る' })[k]).join('・')}）を持っていれば、それが<b>印</b>としていまの装備につく（例：鋼の剣［🏹］は矢も射てる）。印は1つの装備に最大${SEAL_MAX}つ、同じ印は重ならない。見つけた装備の印もまとめて受け継ぐ</li>
+<li>攻撃・防御・最大HPなどの基本の数値は受け継がない。<b>同じ名前</b>の装備どうしを合成すると強化値+1（合成でだけ最大+${SYNTH_PLUS_MAX}まで上がる）</li>
+<li>見つけた装備の強化値は合成するまでわからない。<b>呪われていたら</b>、呪いとマイナスの強化値もいまの装備に移る（強化値は最低-3）</li>
+<li>合成した装備を外して置いても、印と強化値はそのまま残る</li></ul>
 <h3>金貨と商人</h3>
 <ul><li>💰 金貨は床の金貨袋や、敵を倒したとき（35%）に手に入る。冒険が終わると消える</li>
 <li>🧙 旅の商人はB3F・B7F・B11F…（4階ごと）にいる。ぶつかると店が開く（ターンは進まない）</li>
@@ -2015,15 +2129,21 @@ ${BASE_CLASSES.map(k => `<p><b>${CLASSES[k].ch} ${CLASSES[k].name}</b></p><ul>${
 <p>効果は1段階ぶん。段階が上がるほど費用も上がる。</p>
 <ul>${Object.values(UPGRADES).map(u => `<li>${u.ch} <b>${u.name}</b>：${u.desc}（最大${u.max}段階、${u.max > 1 ? `${u.cost(0)}〜${u.cost(u.max - 1)}` : u.cost(0)}欠片）</li>`).join('')}</ul>
 <p>修練は経験値を、欠片集めは冒険の終わりにもらう欠片を（端数切り捨て）増やす。ランタンは灯油が残っているときだけ効く。守りの護符は聖者の「復活の加護」が先に使われ、そのあとで倒れたときに効く。</p>
+<h3>難易度と縛り</h3>
+<p>「冒険に出る」の職業選びで「🎚️ 難易度・縛りを変える」から選ぶ（選んだものは次からも使われる）。今日の迷宮はいつも「ふつう」・縛りなし。</p>
+<ul>${Object.values(DIFFS).map(d => `<li>${d.ch} <b>${d.name}</b>：${d.desc}</li>`).join('')}</ul>
+<p>縛りはいくつでも重ねられ、1つにつき欠片+${Math.round(CHALLENGES.halfOil.bonus * 100)}%（足し算）。欠片の倍率は「難易度×(1＋縛りの合計)」で、欠片集めの強化とも掛け算になる（例：むずかしい＋縛り2つ＝×${+shardMul('hard', { halfOil: true, dark: true }).toFixed(2)}）。</p>
+<ul>${Object.values(CHALLENGES).map(c => `<li>${c.ch} <b>${c.name}</b>：${c.desc}</li>`).join('')}</ul>
 <h3>今日の迷宮</h3>
 <p>日付ごとに決まった迷宮。地形・敵・アイテム・罠・特殊な階の配置は、その日なら誰がどの職業で遊んでも同じ。何度でも挑戦でき、その日の最高記録が残る。</p>
 <h3>記録</h3>
 <p>評価は「踏破したか」→「到達した階」の順。図鑑には倒した敵・拾ったアイテム・装備品が記録される。</p>
+<p>タイトルの「📊 統計」で、終えた冒険の回数・踏破回数と勝率・最深到達・最高レベル・通算撃破・通算ターン、職業ごと・難易度ごとの勝率、よく倒された相手が見られる。</p>
 <h3>保存</h3>
 <p>1ターンごとに自動で保存される。アプリを閉じたりスマホを切っても、タイトルの「続きから」でその階のその場所から再開できる。メニューの「💾 中断してタイトルへ」でもいつでも中断できる。「あきらめて」を選ぶとその冒険は消える。</p>
 <h3>効果音と振動</h3>
 <p>タイトルの「⚙️ 設定」でオン・オフできる。振動は対応端末のみ。</p>`;
-  showOverlay('遊び方・ルール解説', body, [['もどる', back, true]]);
+  showOverlay('遊び方・ルール解説', '<p class="center"><small>見出しを押すと開く・たたむ</small></p>' + foldH3(body), [['もどる', back, true]]);
 }
 
 function bestHtml() {
@@ -2033,16 +2153,28 @@ function bestHtml() {
 }
 const recStr = r => r ? (r.won ? `🏆 踏破・B${r.depth}F到達` : `B${r.depth}F`) : '未挑戦';
 
-function showTitle() {
+// 折りたたみ: <details> で囲む。h3 区切りの長い本文は foldH3 でまとめて折りたたむ
+const fold = (title, html, open) => `<details${open ? ' open' : ''}><summary>${title}</summary>${html}</details>`;
+function foldH3(html) {
+  const [head, ...parts] = html.split('<h3>');
+  return head + parts.map(part => { const i = part.indexOf('</h3>'); return fold(part.slice(0, i), part.slice(i + 5)); }).join('');
+}
+let titleMore = false; // タイトルの「図鑑・統計・設定・ルール」を開いているか
+function showTitle(more = titleMore) {
+  titleMore = more;
   const saved = loadSave();
   const btns = [];
   if (saved) btns.push([`続きから（B${saved.depth}F${saved.mode === 'daily' ? '・今日の迷宮' : ''}）`, () => resume(saved), true]);
   btns.push(['冒険に出る', () => chooseClass('normal'), !saved]);
   btns.push([`📅 今日の迷宮（${recStr(META.daily[todayStr()])}）`, () => chooseClass('daily')]);
   btns.push([`✨ 強化（欠片 ${META.shards}）`, showUpgrades]);
-  btns.push(['📖 図鑑・実績', showCollection]);
-  btns.push(['⚙️ 設定', showSettings]);
-  btns.push(['📘 遊び方・ルール解説', () => showRules(showTitle)]);
+  btns.push([more ? '▲ 図鑑・統計・設定・ルールをたたむ' : '▼ 図鑑・統計・設定・ルール', () => showTitle(!more)]);
+  if (more) {
+    btns.push(['📖 図鑑・実績', showCollection]);
+    btns.push(['📊 統計', showStats]);
+    btns.push(['⚙️ 設定', showSettings]);
+    btns.push(['📘 遊び方・ルール解説', () => showRules(showTitle)]);
+  }
   showOverlay('灯火の迷宮', `<p class="center">灯りが尽きる前に、迷宮の底へ。</p>${bestHtml()}`, btns);
 }
 
@@ -2058,6 +2190,8 @@ function resume(saved) {
   if (!S.p.eqm) S.p.eqm = emptyMods();
   if (!S.p.bag) S.p.bag = [];
   if (!S.ids) S.ids = initIds();
+  if (!S.diff) S.diff = 'normal';
+  if (!S.chal) S.chal = {};
   if (S.won && !S.returned && S.depth === MAX_FLOOR && !S.enemies.some(e => e.kind === 'boss') && !S.map.includes(STAIRS)) {
     // 旧バージョンで踏破済みのセーブ: 階段を出しておく
     const i = S.map.indexOf(FLOOR); if (i >= 0) S.map[i] = STAIRS;
@@ -2072,10 +2206,24 @@ function chooseClass(mode) {
   const intro = daily
     ? `<p>今日（${todayStr()}）だけの迷宮。地形・敵・アイテムの配置は全員共通で、何度でも挑戦できる。</p><p class="center">今日の記録: ${recStr(META.daily[todayStr()])}</p>`
     : '';
-  const body = intro + BASE_CLASSES.map(k => CLASSES[k]).map(c => `<p><b>${c.ch} ${c.name}</b>　HP${c.hp} 攻${c.atk} 防${c.def} 灯${c.oil}<br>${c.desc}</p>`).join('') + warn;
+  const diff = daily ? '' : `<p class="center">難易度：<b>${diffLabel(META.diff, META.chal)}</b>（欠片×${+shardMul(META.diff, META.chal).toFixed(2)}）</p>`;
+  const body = intro + diff + fold('職業の説明', BASE_CLASSES.map(k => CLASSES[k]).map(c => `<p><b>${c.ch} ${c.name}</b>　HP${c.hp} 攻${c.atk} 防${c.def} 灯${c.oil}<br>${c.desc}</p>`).join('')) + warn;
   const btns = BASE_CLASSES.map(k => [k, CLASSES[k]]).map(([k, c]) => [`${c.ch} ${c.name}で始める`, () => { newGame(k, mode); updateHud(); }, false]);
+  if (!daily) btns.push(['🎚️ 難易度・縛りを変える', showDifficulty]);
   btns.push(['もどる', showTitle]);
   showOverlay(daily ? '今日の迷宮' : '職業を選ぶ', body, btns);
+}
+
+function showDifficulty() {
+  if (!DIFFS[META.diff]) META.diff = 'normal';
+  META.chal = META.chal || {};
+  const body = `<p>難易度は敵の強さと、冒険の終わりにもらう欠片の倍率を変える。縛りは1つにつき欠片+30%（足し算）。今日の迷宮には効かない。</p>
+<p class="center">いま：<b>${diffLabel(META.diff, META.chal)}</b><br>欠片×${+shardMul(META.diff, META.chal).toFixed(2)}</p>`;
+  const set = fn => () => { fn(); saveMeta(); showDifficulty(); };
+  const btns = Object.entries(DIFFS).map(([k, d]) => [`${META.diff === k ? '◉' : '○'} ${d.ch} ${d.name}\n${d.desc}`, set(() => { META.diff = k; })]);
+  for (const [k, c] of Object.entries(CHALLENGES)) btns.push([`${META.chal[k] ? '☑' : '☐'} ${c.ch} 縛り：${c.name}（欠片+${Math.round(c.bonus * 100)}%）\n${c.desc}`, set(() => { META.chal[k] = !META.chal[k]; })]);
+  btns.push(['決定してもどる', () => chooseClass('normal'), true]);
+  showOverlay('難易度・縛り', body, btns);
 }
 
 function upgradeRest() {
@@ -2111,9 +2259,31 @@ function showCollection() {
   const body = `<h3>敵の図鑑（${Object.keys(MONSTERS).filter(k => META.kills[k]).length}/${Object.keys(MONSTERS).length}）</h3><div class="legend">${mons}</div>
 <h3>アイテム（${Object.keys(ITEMS).filter(k => META.items[k]).length}/${Object.keys(ITEMS).length}）</h3><div class="legend">${items}</div>
 <h3>装備品（${Object.keys(EQUIPS).filter(k => (META.equips || {})[k]).length}/${Object.keys(EQUIPS).length}）</h3><div class="legend">${Object.entries(EQUIPS).map(([k, e]) => (META.equips || {})[k] ? `<span>${e.ch} ${e.name}</span>` : '<span>❓ ？？？</span>').join('')}</div>
-<h3>実績（${got}/${ACHS.length}）</h3><div class="achs">${achs}</div>
-<p class="center"><small>累計撃破 ${META.totalKills} / 冒険 ${META.runs}回 / 欠片累計 ${META.totalShards}</small></p>`;
-  showOverlay('図鑑・実績', body, [['もどる', showTitle, true]]);
+<h3>実績（${got}/${ACHS.length}）</h3><div class="achs">${achs}</div>`;
+  showOverlay('図鑑・実績', foldH3(body) + `<p class="center"><small>累計撃破 ${META.totalKills} / 冒険 ${META.runs}回 / 欠片累計 ${META.totalShards}</small></p>`, [['📊 統計を見る', showStats], ['もどる', showTitle, true]]);
+}
+
+const rate = (w, n) => n ? `${Math.round(w / n * 100)}%` : '-';
+function showStats() {
+  const st = Object.assign(defaultStats(), META.stats);
+  const row = (...c) => `<tr>${c.map(x => `<td>${x}</td>`).join('')}</tr>`;
+  const head = (...c) => `<tr>${c.map(x => `<th>${x}</th>`).join('')}</tr>`;
+  const classes = BASE_CLASSES.map(k => [CLASSES[k], st.byClass[k] || { runs: 0, wins: 0, deepest: 0 }])
+    .map(([c, b]) => row(`${c.ch}${c.name}`, b.runs, b.wins, rate(b.wins, b.runs), b.deepest ? `B${b.deepest}F` : '-')).join('');
+  const diffs = Object.entries(DIFFS).map(([k, d]) => [d, st.byDiff[k] || { runs: 0, wins: 0 }])
+    .map(([d, b]) => row(`${d.ch}${d.name}`, b.runs, b.wins, rate(b.wins, b.runs))).join('');
+  const killers = Object.entries(st.killers).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const body = `<table class="stats">
+${row('冒険を終えた回数', `${st.runs}回`)}${row('踏破', `${st.wins}回（${rate(st.wins, st.runs)}）`)}
+${row('最深到達', st.deepest ? `B${st.deepest}F` : '-')}${row('最高レベル', st.maxLv ? `Lv${st.maxLv}` : '-')}
+${row('通算撃破', `${META.totalKills}体`)}${row('通算ターン', st.turns)}
+${row('欠片（累計）', META.totalShards)}${row('実績', `${ACHS.filter(a => META.ach[a.id]).length}/${ACHS.length}`)}
+</table>
+<h3>職業ごと</h3><table class="stats">${head('職業', '回数', '踏破', '勝率', '最深')}${classes}</table>
+<h3>難易度ごと</h3><table class="stats">${head('難易度', '回数', '踏破', '勝率')}${diffs}</table>
+<h3>よく倒された相手</h3>${killers.length ? `<table class="stats">${killers.map(([n, c]) => row(n, `${c}回`)).join('')}</table>` : '<p>まだない</p>'}
+<p class="center"><small>統計はこの機能が入ってから終えた冒険を数える（通算撃破と欠片はそれ以前も含む）。</small></p>`;
+  showOverlay('統計', body, [['もどる', showTitle, true]]);
 }
 
 function showEnd() {
@@ -2127,6 +2297,7 @@ function showEnd() {
   const ach = (S.newAch || []).map(id => ACHS.find(a => a.id === id)).map(a => `<div>🏅 ${a.name}</div>`).join('');
   const html = head
     + `<p class="center">${cls().ch}${cls().name} / ${S.turns}ターン / Lv${p.lv} / 撃破${S.kills}</p>`
+    + (S.diff && S.diff !== 'normal' || chalKeys(S.chal).length ? `<p class="center">${diffLabel(S.diff, S.chal)}（欠片×${+shardMul(S.diff, S.chal).toFixed(2)}）</p>` : '')
     + `<p class="center">✨ 灯りの欠片 +${S.earned || 0}（所持 ${META.shards}）</p>`
     + (ach ? `<div class="center">${ach}</div>` : '')
     + (S.mode === 'daily' ? `<p class="center">今日の記録: ${recStr(META.daily[S.date])}</p>` : bestHtml());
@@ -2138,7 +2309,8 @@ function showEnd() {
   ]);
 }
 
-$('menuBtn').addEventListener('click', () => {
+$('menuBtn').addEventListener('click', () => showMenu(false));
+function showMenu(more) {
   if (!S || S.over) return;
   const learned = (S.p.skills || []).map(k => `<p><b>${SKILLS[k].ch} ${SKILLS[k].name}</b>（${SKILLS[k].type === 'active' ? '使う技' : '常に効く'}）<br>${SKILLS[k].desc}</p>`).join('');
   const eqHtml = ['weapon', 'armor', 'charm'].map(sl => { const c = curEquip(sl); return `<p><b>${SLOT_NAME[sl]}</b>：${c ? `${eqLabel(c)}（${eqFullDesc(c)}）` : 'なし'}</p>`; }).join('');
@@ -2147,8 +2319,13 @@ $('menuBtn').addEventListener('click', () => {
   const btns = [['続ける', () => {}, true], ['🗺️ 地図を見る', showMap], ['📘 ルール解説', () => showRules(() => {})]];
   if (canPromote()) btns.push([`⭐ ${CLASSES[ADV_OF[S.cls]].name}に転職する`, showPromote]);
   if (S.won) btns.push(['🏆 帰還して冒険を終える', returnHome]);
-  showOverlay('メニュー', `<p class="center">B${S.depth}F / ${cls().ch}${cls().name} Lv${S.p.lv}</p>${rule}<h3>装備</h3>${eqHtml}<p>💰 ${S.p.gold || 0}G　🔑 ${S.p.keys || 0}</p>${petHtml}` + (learned ? `<h3>覚えた技</h3>${learned}` : ''), btns.concat([['💾 中断してタイトルへ', () => { save(); S = null; showTitle(); }], ['あきらめてタイトルへ', () => { S.over = true; save(); S = null; showTitle(); }]]));
-});
+  btns.push([more ? '▲ 中断・あきらめるをたたむ' : '▼ 中断・あきらめる', () => showMenu(!more)]);
+  if (more) btns.push(['💾 中断してタイトルへ', () => { save(); S = null; showTitle(); }], ['あきらめてタイトルへ', () => { S.over = true; save(); S = null; showTitle(); }]);
+  const diff = S.diff && S.diff !== 'normal' || chalKeys(S.chal).length ? `<p class="center">${diffLabel(S.diff, S.chal)}</p>` : '';
+  showOverlay('メニュー', `<p class="center">B${S.depth}F / ${cls().ch}${cls().name} Lv${S.p.lv}</p>${diff}${rule}`
+    + fold('装備・持ち物', `${eqHtml}<p>💰 ${S.p.gold || 0}G　🔑 ${S.p.keys || 0}</p>${petHtml}`, true)
+    + (learned ? fold(`覚えた技（${S.p.skills.length}）`, learned) : ''), btns);
+}
 // 探索済みの地図（メニューから）
 function showMap() {
   if (!S) return;

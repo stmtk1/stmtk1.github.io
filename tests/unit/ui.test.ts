@@ -170,6 +170,7 @@ test("画面のボタンはすべて、押すと決まった画面へ進む・�
   g.press("今日の迷宮");
   assert.equal(g.overlayTitle(), "今日の迷宮");
   g.press("もどる");
+  g.press("▼ 図鑑・統計・設定・ルール");
   g.press("遊び方・ルール解説");
   assert.equal(g.overlayTitle(), "遊び方・ルール解説");
   g.press("もどる");

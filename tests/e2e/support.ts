@@ -23,6 +23,12 @@ export function overlayButton(page: Page, name: string | RegExp) {
   return page.locator("#ovButtons button", { hasText: name });
 }
 
+/** タイトルの折りたたまれた項目（図鑑・統計・設定・ルール）を開く */
+export async function openTitleMore(page: Page): Promise<void> {
+  await overlayButton(page, "▼ 図鑑・統計・設定・ルール").tap();
+  await expect(overlayButton(page, "▲ 図鑑・統計・設定・ルールをたたむ")).toBeVisible();
+}
+
 /** タイトルから職業を選んで冒険を始める */
 export async function startAdventure(page: Page, className = "剣士"): Promise<void> {
   await openTitle(page);
