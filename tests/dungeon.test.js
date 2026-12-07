@@ -420,7 +420,7 @@ test('灯りの泉はHPと灯油を回復する', () => {
   g.run(`S.npcs = [{ kind: 'spring', x: ${x}, y: ${y} }]; S.p.hp = 1; S.p.oil = 10`);
   g.run('playerAct(1, 0)');
   assert.equal(g.run('S.p.hp'), g.run('S.p.maxHp'));
-  assert.equal(g.run('S.p.oil'), 90);
+  assert.ok(g.run('S.p.oil') >= 88, '灯油+80（1ターン分減る）');
 });
 
 test('賭けの祠は20Gかかり、足りないと何も起きない', () => {
@@ -507,6 +507,173 @@ test('自動操作で何度遊んでもエラーが出ない（各職業・今�
   })()`);
   assert.equal(out.length, 6);
   assert.ok(out.every(d => d >= 1));
+});
+
+// ---------- 未鑑定アイテム・持ち物袋 ----------
+test('謎の薬・巻物は拾うと持ち物袋に入り、見た目の名前で表示される', () => {
+  const g = start();
+  const [x, y] = floorAt(g, 1, 0);
+  g.run(`S.items = [{ kind: 'mpotion', t: 'heal', x: ${x}, y: ${y} }]`);
+  g.run('playerAct(1, 0)');
+  assert.deepEqual(g.run('S.p.bag'), [{ kind: 'mpotion', t: 'heal' }]);
+  const look = g.run(`S.ids.looks['mpotion:heal']`);
+  assert.ok(look.endsWith('の薬'));
+  assert.equal(g.run('bagName(S.p.bag[0])'), look);
+  assert.equal(g.el('bagN').textContent, 1);
+});
+
+test('見た目と正体の組み合わせは冒険ごとに変わり、種類ごとに重複しない', () => {
+  const seen = new Set();
+  for (let seed = 1; seed <= 6; seed++) {
+    const g = start({ seed });
+    const looks = g.run(`Object.keys(MPOTIONS).map(t => S.ids.looks['mpotion:' + t])`);
+    assert.equal(new Set(looks).size, looks.length);
+    seen.add(looks.join());
+  }
+  assert.ok(seen.size > 1);
+});
+
+test('使うと正体がわかり、同じ見た目のものも本当の名前になる', () => {
+  const g = start();
+  g.run(`S.p.bag = [{ kind: 'mpotion', t: 'might' }, { kind: 'mpotion', t: 'might' }]; S.p.atk = 4`);
+  const t = g.run('S.turns');
+  g.run('useBagItem(0)');
+  assert.equal(g.run('S.p.atk'), 5);
+  assert.equal(g.run('S.turns'), t + 1, '使うと1ターン進む');
+  assert.equal(g.run('bagName(S.p.bag[0])'), '力の薬');
+});
+
+test('悪い薬は状態異常になる', () => {
+  const g = start();
+  g.run(`S.p.bag = [{ kind: 'mpotion', t: 'poison' }, { kind: 'mpotion', t: 'confuse' }]`);
+  g.run('useBagItem(0)');
+  assert.ok(g.run('S.p.poison') > 0);
+  g.run('useBagItem(0)');
+  assert.ok(g.run('S.p.conf') > 0);
+});
+
+test('持ち物袋は8個までで、いっぱいだと拾えない', () => {
+  const g = start();
+  const [x, y] = floorAt(g, 1, 0);
+  g.run(`S.p.bag = Array.from({ length: BAG_MAX }, () => ({ kind: 'mscroll', t: 'teleport' })); S.items = [{ kind: 'mpotion', t: 'heal', x: ${x}, y: ${y} }]`);
+  g.run('playerAct(1, 0)');
+  assert.equal(g.run('S.p.bag.length'), 8);
+  assert.equal(g.run('S.items.length'), 1, '床に残る');
+});
+
+test('鑑定の巻物は袋の未鑑定品を1種類鑑定する', () => {
+  const g = start();
+  g.run(`S.p.bag = [{ kind: 'mscroll', t: 'identify' }, { kind: 'mpotion', t: 'sleep' }]`);
+  g.run('useBagItem(0)');
+  assert.equal(g.run('bagName(S.p.bag[0])'), '眠り薬');
+  assert.equal(g.run('S.p.sleep || 0'), 0, '鑑定しただけでは飲まない');
+});
+
+test('眠りの巻物は見えている敵を眠らせる', () => {
+  const g = start();
+  const [x, y] = floorAt(g, 1, 0);
+  g.run(`S.enemies = [makeMonster('rat', ${x}, ${y}, 1)]; S.enemies[0].awake = true; computeFov(); S.p.bag = [{ kind: 'mscroll', t: 'slumber' }]`);
+  g.run('useBagItem(0)');
+  assert.ok(g.run('S.enemies[0].stun') >= 5);
+});
+
+test('🎒ボタンで袋が開き、選んで使える', () => {
+  const g = start();
+  g.run(`S.p.bag = [{ kind: 'mpotion', t: 'light' }]; S.p.oil = 10; updateHud()`);
+  g.el('bagBtn').click();
+  assert.equal(g.overlayTitle(), '🎒 持ち物袋');
+  g.press('🧴');
+  g.press('飲む');
+  assert.ok(g.run('S.p.oil') >= 88, '灯油+80（1ターン分減る）');
+  assert.equal(g.run('S.p.bag.length'), 0);
+});
+
+// ---------- 装備の強化と呪い ----------
+test('床の装備の強化値は装備するまでわからず、装備すると攻撃に加わる', () => {
+  const g = start();
+  const [x, y] = floorAt(g, 1, 0);
+  g.run(`S.items = [{ kind: 'equip', eq: 'sword2', plus: 2, cursed: false, known: false, x: ${x}, y: ${y} }]`);
+  assert.equal(g.run('eqLabel(S.items[0])'), '⚔️ 鋼の剣？');
+  const atk = g.run('pAtk()');
+  g.run('playerAct(1, 0)');
+  assert.equal(g.run('pAtk()'), atk + 3 + 2);
+  assert.equal(g.run(`eqLabel(curEquip('weapon'))`), '⚔️ 鋼の剣+2');
+});
+
+test('呪われた装備は外せず、解呪の巻物で外せるようになる', () => {
+  const g = start();
+  const [x, y] = floorAt(g, 1, 0);
+  g.run(`S.items = [{ kind: 'equip', eq: 'leather', plus: -2, cursed: true, known: false, x: ${x}, y: ${y} }]`);
+  const def = g.run('pDef()');
+  g.run('playerAct(1, 0)');
+  assert.equal(g.run('pDef()'), def + 1 - 2);
+  assert.ok(g.run('!!META.ach.cursed'));
+  g.run(`S.items = [{ kind: 'equip', eq: 'chain', plus: 0, cursed: false, known: true, x: S.p.x, y: S.p.y }]; offerEquip(S.items[0]); showEquipOffer()`);
+  const btn = g.el('ovButtons').children.find(b => b.textContent === '持ち替える');
+  assert.equal(btn.disabled, true, '呪われていると持ち替えられない');
+  g.press('置いていく');
+  g.run(`S.p.bag = [{ kind: 'mscroll', t: 'uncurse' }]; useBagItem(0)`);
+  assert.equal(g.run(`S.p.eqm.armor.cursed`), false);
+  assert.equal(g.run('pDef()'), def + 1, 'マイナスの強化値は0に戻る');
+  g.run('offerEquip(S.items[0]); showEquipOffer()');
+  g.press('持ち替える');
+  assert.equal(g.run('S.p.eq.armor'), 'chain');
+});
+
+test('強化の巻物で装備を+1でき、+3が上限', () => {
+  const g = start();
+  g.run(`setEquip('weapon', 'dagger', { plus: 2, cursed: false }); S.p.bag = [{ kind: 'mscroll', t: 'enhance' }, { kind: 'mscroll', t: 'enhance' }]`);
+  g.run('useBagItem(0)');
+  assert.equal(g.overlayTitle(), '強化の巻物');
+  g.press('武器');
+  assert.equal(g.run('S.p.eqm.weapon.plus'), 3);
+  assert.ok(g.run('!!META.ach.plus3'));
+  g.run('useBagItem(0)');
+  const btn = g.el('ovButtons').children.find(b => b.textContent.includes('武器'));
+  assert.equal(btn.disabled, true, '+3以上には強化できない');
+});
+
+test('装飾品の強化値は最大HPに効き、外すと元に戻る', () => {
+  const g = start();
+  const hp = g.run('S.p.maxHp');
+  g.run(`setEquip('charm', 'owleye', { plus: 2, cursed: false })`);
+  assert.equal(g.run('S.p.maxHp'), hp + 6);
+  g.run(`setEquip('charm', null)`);
+  assert.equal(g.run('S.p.maxHp'), hp);
+});
+
+test('商人で鑑定・解呪・鍛冶ができる', () => {
+  const g = start();
+  const [x, y] = floorAt(g, 1, 0);
+  g.run(`S.npcs = [{ kind: 'merchant', x: ${x}, y: ${y}, stock: makeStock(3) }]; S.p.gold = 500;
+    S.p.bag = [{ kind: 'mpotion', t: 'heal' }]; setEquip('weapon', 'dagger', { plus: -1, cursed: true })`);
+  g.run('playerAct(1, 0)');
+  g.press('🔍 鑑定');
+  assert.equal(g.run('bagName(S.p.bag[0])'), '癒しの薬');
+  g.press('🕯️ 解呪');
+  assert.equal(g.run('S.p.eqm.weapon.cursed'), false);
+  g.press('⚒️ 鍛冶');
+  g.press('武器');
+  assert.equal(g.run('S.p.eqm.weapon.plus'), 1);
+  assert.equal(g.run('S.p.gold'), 500 - 20 - 40 - 80);
+  assert.equal(g.overlayTitle(), '旅の商人');
+});
+
+test('生成される装備には強化値や呪いがつくことがある', () => {
+  const g = start();
+  const r = g.run(`Array.from({ length: 400 }, () => rollEquip(8))`);
+  assert.ok(r.some(e => e.cursed && e.plus < 0));
+  assert.ok(r.some(e => e.plus >= 2));
+  assert.ok(r.every(e => e.known === false && e.plus >= -2 && e.plus <= 3));
+  assert.ok(g.run(`Array.from({ length: 200 }, () => rollEquip(1)).every(e => !e.cursed)`), 'B1Fでは呪われない');
+});
+
+test('古いセーブ（袋・強化値なし）も続きから遊べる', () => {
+  const g = start();
+  g.run(`const o = JSON.parse(JSON.stringify(S)); delete o.p.bag; delete o.p.eqm; delete o.ids; resume(o)`);
+  assert.deepEqual(g.run('S.p.bag'), []);
+  assert.equal(g.run('pAtk()'), g.run('S.p.atk'));
+  assert.ok(g.run(`typeof S.ids.looks['mscroll:enhance'] === 'string'`));
 });
 
 // ---------- 実行 ----------

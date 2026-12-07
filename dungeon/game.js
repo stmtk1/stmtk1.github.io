@@ -53,7 +53,33 @@ const ITEMS = {
   star:   { ch: '⭐', name: '投げ星' },
   gold:   { ch: '💰', name: '金貨袋' },
   key:    { ch: '🔑', name: '宝箱の鍵' },
+  mpotion:{ ch: '🧴', name: '謎の薬' },
+  mscroll:{ ch: '📃', name: '謎の巻物' },
 };
+
+// 未鑑定アイテム（見た目は冒険ごとにシャッフル。使うか鑑定すると正体がわかる）
+const MPOTIONS = {
+  heal:    { name: '癒しの薬', desc: 'HPが全回復し、最大HP+2。毒も治る', w: 3 },
+  might:   { name: '力の薬',   desc: '攻撃+1', w: 1 },
+  light:   { name: '灯りの薬', desc: '灯油+80', w: 3 },
+  poison:  { name: '毒薬',     desc: '毒になる', w: 2, bad: true },
+  sleep:   { name: '眠り薬',   desc: '4ターン眠ってしまう', w: 1, bad: true },
+  confuse: { name: '混乱薬',   desc: '6ターン混乱する', w: 2, bad: true },
+};
+const MSCROLLS = {
+  enhance:  { name: '強化の巻物', desc: '装備1つを選んで+1強化（最大+3）', w: 3 },
+  uncurse:  { name: '解呪の巻物', desc: '装備の呪いをすべて解く（マイナスの強化値は0に戻る）', w: 2 },
+  identify: { name: '鑑定の巻物', desc: '持ち物袋の未鑑定品を1種類鑑定する', w: 3 },
+  teleport: { name: '転移の巻物', desc: 'この階のどこかへ飛ぶ', w: 2 },
+  slumber:  { name: '眠りの巻物', desc: '見えている敵を6ターン眠らせる', w: 2 },
+  summon:   { name: '召喚の巻物', desc: 'まわりに敵が3体現れる', w: 1, bad: true },
+};
+const BAG_DEFS = { mpotion: MPOTIONS, mscroll: MSCROLLS };
+const LOOKS = {
+  mpotion: ['赤い薬', '青い薬', '緑の薬', '黄色い薬', '紫の薬', '白い薬', '黒い薬', '銀色の薬'],
+  mscroll: ['「ラヌ」の巻物', '「エルモ」の巻物', '「ソワカ」の巻物', '「ナギ」の巻物', '「ミトラ」の巻物', '「クロウ」の巻物', '「ヴェス」の巻物', '「オルド」の巻物'],
+};
+const BAG_MAX = 8;
 
 // 装備品（武器・防具・装飾品 各1つ）。min: 出始める階
 const EQUIPS = {
@@ -84,6 +110,28 @@ function equipDesc(id) {
   if (e.vamp) t.push(`倒すとHP+${e.vamp}`);
   if (e.crit) t.push(`会心+${Math.round(e.crit * 100)}%`);
   if (e.ranged) t.push('🎯で何度でも矢を射る');
+  return t.join('・');
+}
+// 強化値: 武器は攻撃、防具は防御、装飾品は最大HP×3
+const PLUS_HP = 3;
+const plusStr = n => n > 0 ? `+${n}` : n < 0 ? `${n}` : '';
+function plusDesc(slot, n) {
+  if (!n) return '';
+  return slot === 'weapon' ? `攻撃${plusStr(n)}` : slot === 'armor' ? `防御${plusStr(n)}` : `最大HP${plusStr(n * PLUS_HP)}`;
+}
+// it: { eq, plus, cursed, known }
+function eqLabel(it) {
+  const e = EQUIPS[it.eq];
+  return `${e.ch} ${e.name}${it.known === false ? '？' : plusStr(it.plus || 0)}${it.known !== false && it.cursed ? '（呪）' : ''}`;
+}
+function eqFullDesc(it) {
+  const e = EQUIPS[it.eq];
+  const t = [equipDesc(it.eq)];
+  if (it.known === false) t.push('強化値は装備するまでわからない');
+  else {
+    if (it.plus) t.push(`強化${plusStr(it.plus)}（${plusDesc(e.slot, it.plus)}）`);
+    if (it.cursed) t.push('呪われていて外せない');
+  }
   return t.join('・');
 }
 
@@ -153,6 +201,11 @@ ACHS.push(
   { id: 'chest',   name: '宝探し',       desc: '宝箱を開ける' },
   { id: 'pet',     name: '旅の仲間',     desc: '仲間を連れて歩く' },
   { id: 'rich',    name: '小金持ち',     desc: '金貨を200G持つ' },
+);
+ACHS.push(
+  { id: 'cursed',  name: '呪われし者',   desc: '呪われた装備を身につける' },
+  { id: 'plus3',   name: '名工の業',     desc: '装備を+3まで強化する' },
+  { id: 'idall',   name: '目利き',       desc: '1回の冒険ですべての薬と巻物の正体を知る' },
 );
 ACHS.push(
   { id: 'midboss', name: '番人を討つ',   desc: '5階ごとの中ボスを倒す' },
@@ -354,6 +407,41 @@ function randomEquip(depth) {
   for (let i = 0; i < ok.length; i++) { r -= w[i]; if (r < 0) return ok[i]; }
   return ok[ok.length - 1];
 }
+// 床や宝箱の装備: 強化値と呪いは装備するまでわからない
+function rollEquip(depth) {
+  const eq = randomEquip(depth), r = rnd();
+  let plus = 0, cursed = false;
+  if (depth >= 2 && r < 0.14) { cursed = true; plus = -ri(1, 2); }
+  else if (r < 0.40) plus = 1;
+  else if (r < 0.40 + Math.min(0.12, 0.04 + depth * 0.008)) plus = 2;
+  else if (depth >= 6 && r > 0.97) plus = 3;
+  return { eq, plus, cursed, known: false };
+}
+function rollBag(kind) {
+  const defs = BAG_DEFS[kind], ks = Object.keys(defs), tot = ks.reduce((a, k) => a + defs[k].w, 0);
+  let r = rnd() * tot;
+  for (const k of ks) { r -= defs[k].w; if (r < 0) return k; }
+  return ks[0];
+}
+function initIds() {
+  const ids = { looks: {}, known: {} };
+  for (const kind in BAG_DEFS) {
+    const looks = LOOKS[kind].slice();
+    for (let i = looks.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [looks[i], looks[j]] = [looks[j], looks[i]]; }
+    Object.keys(BAG_DEFS[kind]).forEach((t, i) => { ids.looks[kind + ':' + t] = looks[i]; });
+  }
+  return ids;
+}
+const isKnown = it => !!S.ids.known[it.kind + ':' + it.t];
+function bagName(it) {
+  const d = BAG_DEFS[it.kind][it.t];
+  return isKnown(it) ? d.name : S.ids.looks[it.kind + ':' + it.t];
+}
+function identify(kind, t) {
+  S.ids.known[kind + ':' + t] = 1;
+  const all = Object.keys(BAG_DEFS).every(k => Object.keys(BAG_DEFS[k]).every(tt => S.ids.known[k + ':' + tt]));
+  if (all) unlock('idall');
+}
 
 function newFloor(depth) {
   if (S.mode === 'daily') rngState = strSeed(`${S.date}#${depth}`);
@@ -392,18 +480,19 @@ function newFloor(depth) {
   }
   const loot = ['oil'];
   if (depth % 2 === 1) loot.push('potion');
-  const pool = ['potion', 'potion', 'oil', 'sword', 'shield', 'scroll', 'bomb', 'bomb', 'star', 'star', 'gold', 'gold', 'gold'];
+  const pool = ['potion', 'potion', 'oil', 'sword', 'shield', 'scroll', 'bomb', 'bomb', 'star', 'star', 'gold', 'gold', 'gold', 'mpotion', 'mpotion', 'mscroll', 'mscroll', 'mscroll'];
   const extra = ri(2, 3);
   for (let i = 0; i < extra + (S.rule === 'treasure' ? 3 : 0); i++) loot.push(pick(pool));
   if (S.rule === 'treasure' || rnd() < 0.4) loot.push('equip');
   for (const kind of loot) {
     const p = freeIn(pick(rooms)); if (!p) continue;
-    S.items.push(kind === 'equip' ? { kind, eq: randomEquip(depth), x: p[0], y: p[1] }
-      : kind === 'gold' ? { kind, amt: ri(8, 16) + depth * 2, x: p[0], y: p[1] } : { kind, x: p[0], y: p[1] });
+    S.items.push(kind === 'equip' ? { kind, ...rollEquip(depth), x: p[0], y: p[1] }
+      : kind === 'gold' ? { kind, amt: ri(8, 16) + depth * 2, x: p[0], y: p[1] }
+      : BAG_DEFS[kind] ? { kind, t: rollBag(kind), x: p[0], y: p[1] } : { kind, x: p[0], y: p[1] });
   }
   if (secret) {
     const r = secret.room;
-    S.items.push({ kind: 'equip', eq: randomEquip(depth + 2), x: r.x + 1, y: r.y + 1 });
+    S.items.push({ kind: 'equip', ...rollEquip(depth + 2), x: r.x + 1, y: r.y + 1 });
     S.items.push({ kind: pick(['potion', 'oil', 'bomb']), x: r.x, y: r.y + 2 });
     S.items.push({ kind: pick(['sword', 'shield', 'potion']), x: r.x + 2, y: r.y });
   }
@@ -463,6 +552,8 @@ function newGame(clsKey = 'warrior', mode = 'normal') {
   };
   S.p.skills = [START_SKILL[clsKey]]; S.p.cd = {}; S.lastDir = [0, 1];
   S.p.eq = { weapon: null, armor: null, charm: null };
+  S.p.eqm = emptyMods(); S.p.bag = [];
+  S.ids = initIds();
   newFloor(1);
   log(daily ? `今日の迷宮（${S.date}）に挑む。` : '灯りが尽きる前に、迷宮の底へ。');
   META.runs++; saveMeta();
@@ -587,8 +678,11 @@ function eqStat(k) {
   if (eq) for (const sl in eq) if (eq[sl] && EQUIPS[eq[sl]][k]) v += EQUIPS[eq[sl]][k];
   return v;
 }
-const pAtk = () => S.p.atk + eqStat('atk');
-const pDef = () => S.p.def + eqStat('def');
+const emptyMods = () => ({ weapon: { plus: 0, cursed: false }, armor: { plus: 0, cursed: false }, charm: { plus: 0, cursed: false } });
+const eqMod = sl => (S.p.eqm && S.p.eqm[sl]) || { plus: 0, cursed: false };
+const eqPlus = sl => S.p.eq[sl] ? eqMod(sl).plus : 0;
+const pAtk = () => S.p.atk + eqStat('atk') + eqPlus('weapon');
+const pDef = () => S.p.def + eqStat('def') + eqPlus('armor');
 
 function dmgCalc(atk, def) { return Math.max(1, atk - def + ri(-1, 1)); }
 
@@ -656,16 +750,19 @@ function addGold(n, x, y) {
   if (p.gold >= 200) unlock('rich');
 }
 
+const SHOP_FEE = { identify: 20, uncurse: 40, smith: 80 };
 function makeStock(depth) {
   const eq = randomEquip(depth + 2);
   return [
     { kind: 'potion', price: 30 }, { kind: 'oil', price: 25 }, { kind: 'bomb', price: 30 },
     { kind: 'star', price: 20 }, { kind: 'key', price: 35 },
+    { kind: 'mscroll', t: 'enhance', price: 70, once: true },
     { kind: 'equip', eq, price: 60 + EQUIPS[eq].min * 8, once: true },
   ];
 }
 function stockLabel(it) {
   if (it.kind === 'equip') return `${EQUIPS[it.eq].ch} ${EQUIPS[it.eq].name}（${equipDesc(it.eq)}）`;
+  if (it.kind === 'mscroll') return `📃 ${MSCROLLS[it.t].name}`;
   if (it.kind === 'star') return '⭐ 投げ星×3';
   if (it.kind === 'oil') return '🪔 灯油';
   return `${ITEMS[it.kind].ch} ${ITEMS[it.kind].name}`;
@@ -681,7 +778,10 @@ function buy(npc, i) {
     case 'bomb': p.bombs++; break;
     case 'star': p.stars = (p.stars || 0) + 3; break;
     case 'key': p.keys = (p.keys || 0) + 1; break;
-    case 'equip': S.items.push({ kind: 'equip', eq: it.eq, x: p.x, y: p.y }); offerEquip(S.items[S.items.length - 1]); break;
+    case 'mscroll':
+      if (p.bag.length >= BAG_MAX) { p.gold += it.price; log('持ち物袋がいっぱいだ。'); return; }
+      p.bag.push({ kind: 'mscroll', t: it.t }); identify('mscroll', it.t); break;
+    case 'equip': S.items.push({ kind: 'equip', eq: it.eq, plus: 0, cursed: false, known: true, x: p.x, y: p.y }); offerEquip(S.items[S.items.length - 1]); break;
   }
   log(`${stockLabel(it)}を買った。（残り ${p.gold}G）`, 'good'); sfx('pick');
   unlock('shopper');
@@ -693,6 +793,22 @@ function showShop(npc) {
     buy(npc, i); save(); updateHud();
     if (S.offerEquip) showEquipOffer(); else showShop(npc);
   }, false, it.sold || (p.gold || 0) < it.price]);
+  const g = p.gold || 0, back = () => { save(); updateHud(); showShop(npc); };
+  const unknown = p.bag.find(b => !isKnown(b));
+  btns.push([`🔍 鑑定（袋の未鑑定品1種類）　${SHOP_FEE.identify}G`, () => {
+    p.gold -= SHOP_FEE.identify; const look = bagName(unknown); identify(unknown.kind, unknown.t);
+    log(`商人の鑑定：${look}は${bagName(unknown)}だ。`, 'good'); back();
+  }, false, !unknown || g < SHOP_FEE.identify]);
+  const cursed = ['weapon', 'armor', 'charm'].some(sl => p.eq[sl] && eqMod(sl).cursed);
+  btns.push([`🕯️ 解呪（装備の呪いを解く）　${SHOP_FEE.uncurse}G`, () => {
+    p.gold -= SHOP_FEE.uncurse; uncurseAll(); log('商人が呪いを祓ってくれた。', 'good'); back();
+  }, false, !cursed || g < SHOP_FEE.uncurse]);
+  const canSmith = ['weapon', 'armor', 'charm'].filter(sl => p.eq[sl] && eqMod(sl).plus < 3);
+  btns.push([`⚒️ 鍛冶（装備1つを+1）　${SHOP_FEE.smith}G`, () => {
+    showOverlay('鍛冶', '<p>どの装備を鍛える？（最大+3）</p>', canSmith.map(sl => [`${SLOT_NAME[sl]}：${eqLabel(curEquip(sl))}`, () => {
+      p.gold -= SHOP_FEE.smith; enhanceSlot(sl); back();
+    }]).concat([['やめる', () => showShop(npc)]]));
+  }, false, !canSmith.length || g < SHOP_FEE.smith]);
   btns.push(['店を出る', () => { save(); updateHud(); }, true]);
   showOverlay('旅の商人', body, btns);
 }
@@ -706,7 +822,7 @@ function interact(n) {
       if (!(p.keys > 0)) { log('宝箱には鍵がかかっている。🔑が必要だ。'); return; }
       p.keys--; S.npcs.splice(S.npcs.indexOf(n), 1); unlock('chest'); sfx('level');
       if (rnd() < 0.6) {
-        S.items.push({ kind: 'equip', eq: randomEquip(S.depth + 3), x: n.x, y: n.y });
+        S.items.push({ kind: 'equip', ...rollEquip(S.depth + 3), x: n.x, y: n.y });
         log('宝箱を開けた！ 装備品が入っていた。', 'good');
       } else {
         addGold(30 + S.depth * 5, n.x, n.y); p.potions++;
@@ -731,7 +847,7 @@ function interact(n) {
         const r = rnd();
         if (r < 0.2) { p.atk++; log('祠が光った！ 攻撃+1', 'good'); }
         else if (r < 0.35) { p.def++; log('祠が光った！ 防御+1', 'good'); }
-        else if (r < 0.5) { S.items.push({ kind: 'equip', eq: randomEquip(S.depth + 4), x: n.x, y: n.y }); log('祠から装備品が転がり出た！', 'good'); }
+        else if (r < 0.5) { S.items.push({ kind: 'equip', ...rollEquip(S.depth + 4), x: n.x, y: n.y }); log('祠から装備品が転がり出た！', 'good'); }
         else if (r < 0.6) { addGold(60, n.x, n.y); log('大当たり！', 'good'); }
         else if (r < 0.75) { p.poison = 6; log('祠から毒の煙が噴き出した！', 'bad'); }
         else if (r < 0.88) { spawnNear(2); log('祠の奥から何かが這い出してきた！', 'bad'); }
@@ -818,7 +934,7 @@ function killEnemy(e) {
     S.map[idx(e.x, e.y)] = STAIRS; S.seen[idx(e.x, e.y)] = 1;
     // 隣に装備品を落とす
     const spot = DIRS.map(([dx, dy]) => [e.x + dx, e.y + dy]).find(([x, y]) => tile(x, y) === FLOOR && !S.items.some(i => i.x === x && i.y === y));
-    if (spot) S.items.push({ kind: 'equip', eq: randomEquip(S.depth + 3), x: spot[0], y: spot[1] });
+    if (spot) S.items.push({ kind: 'equip', ...rollEquip(S.depth + 3), x: spot[0], y: spot[1] });
     if (m.mid) unlock('midboss');
     if (m.boss && !S.won) {
       S.won = true;
@@ -859,6 +975,7 @@ function pickUp(it) {
   const p = S.p;
   sfx('pick');
   if (it.kind === 'equip') { offerEquip(it); return; }
+  if (BAG_DEFS[it.kind] && p.bag.length >= BAG_MAX) { log(`持ち物袋がいっぱいで${bagName(it)}を拾えない。（最大${BAG_MAX}個）`, 'warn'); return; }
   S.items.splice(S.items.indexOf(it), 1);
   META.items[it.kind] = (META.items[it.kind] || 0) + 1; saveMeta();
   if (Object.keys(ITEMS).every(k => META.items[k])) unlock('collector');
@@ -867,6 +984,9 @@ function pickUp(it) {
     case 'bomb': p.bombs++; log('爆弾を拾った。'); break;
     case 'gold': addGold(it.amt || 10); break;
     case 'key': p.keys = (p.keys || 0) + 1; log('宝箱の鍵を拾った。'); break;
+    case 'mpotion': case 'mscroll':
+      p.bag.push({ kind: it.kind, t: it.t });
+      log(`${bagName(it)}を拾った。🎒持ち物袋に入れた。`); break;
     case 'star': p.stars = (p.stars || 0) + 3; log('投げ星を3つ拾った。🎯ボタンで近くの敵に投げられる。'); break;
     case 'oil': p.oils = (p.oils || 0) + 1; log('灯油を拾った。🪔ボタンで好きなときに注ぎ足せる。', 'good'); break;
     case 'sword': p.atk++; log('剣のかけらで武器を鍛えた。攻撃+1', 'good'); break;
@@ -882,40 +1002,56 @@ function pickUp(it) {
 }
 
 // ---------- 装備 ----------
-function setEquip(slot, id) {
-  const p = S.p, old = p.eq[slot];
-  if (old && EQUIPS[old].hp) { p.maxHp -= EQUIPS[old].hp; p.hp = Math.min(p.hp, p.maxHp); }
+function setEquip(slot, id, mod = { plus: 0, cursed: false }) {
+  const p = S.p, old = p.eq[slot], oldMod = eqMod(slot);
+  const hpOf = (i, m) => (i ? (EQUIPS[i].hp || 0) + (slot === 'charm' ? m.plus * PLUS_HP : 0) : 0);
+  const oh = hpOf(old, oldMod);
+  if (oh) { p.maxHp -= oh; p.hp = Math.max(1, Math.min(p.hp, p.maxHp)); }
+  if (!p.eqm) p.eqm = emptyMods();
   p.eq[slot] = id;
-  if (id && EQUIPS[id].hp) { p.maxHp += EQUIPS[id].hp; p.hp += EQUIPS[id].hp; }
+  p.eqm[slot] = { plus: mod.plus || 0, cursed: !!mod.cursed };
+  const nh = hpOf(id, p.eqm[slot]);
+  if (nh) { p.maxHp = Math.max(1, p.maxHp + nh); p.hp = Math.max(1, Math.min(p.maxHp, p.hp + nh)); }
   if (p.eq.weapon && p.eq.armor && p.eq.charm) unlock('equip3');
-  return old;
+  return old ? { eq: old, plus: oldMod.plus, cursed: oldMod.cursed, known: true } : null;
 }
 function takeEquip(it) {
   const e = EQUIPS[it.eq];
   S.items.splice(S.items.indexOf(it), 1);
   META.equips = META.equips || {};
   META.equips[it.eq] = (META.equips[it.eq] || 0) + 1; saveMeta();
-  const old = setEquip(e.slot, it.eq);
-  if (old) S.items.push({ kind: 'equip', eq: old, x: it.x, y: it.y });
-  log(`${e.ch} ${e.name}を装備した。（${equipDesc(it.eq)}）`, 'good');
+  const old = setEquip(e.slot, it.eq, it);
+  if (old) S.items.push({ kind: 'equip', ...old, x: it.x, y: it.y });
+  const now = { eq: it.eq, plus: it.plus || 0, cursed: !!it.cursed, known: true };
+  log(`${eqLabel(now)}を装備した。（${eqFullDesc(now)}）`, 'good');
+  if (now.cursed) {
+    log('ぞっとする冷たさ……呪われていた！ 外せない。', 'bad');
+    sfx('hurt'); vibe(60); unlock('cursed');
+  }
+  if (now.plus >= 3) unlock('plus3');
 }
 function offerEquip(it) {
   const e = EQUIPS[it.eq];
   if (!S.p.eq[e.slot]) { takeEquip(it); return; }
   S.offerEquip = it;
 }
+function curEquip(slot) {
+  const id = S.p.eq[slot];
+  return id ? { eq: id, ...eqMod(slot), known: true } : null;
+}
 function showEquipOffer() {
   const it = S && S.offerEquip;
   if (!it || S.over || busy) return;
   if (!S.items.includes(it)) { S.offerEquip = null; return; }
-  const e = EQUIPS[it.eq], cur = S.p.eq[e.slot];
+  const e = EQUIPS[it.eq], cur = curEquip(e.slot);
+  const stuck = cur.cursed;
   const body = `<p>${SLOT_NAME[e.slot]}を見つけた。</p>
-<p><b>新しい：${e.ch} ${e.name}</b><br>${equipDesc(it.eq)}</p>
-<p>いまの：${EQUIPS[cur].ch} ${EQUIPS[cur].name}<br>${equipDesc(cur)}</p>
-<p><small>持ち替えると、いまの装備はこの場所に置いていく。</small></p>`;
+<p><b>新しい：${eqLabel(it)}</b><br>${eqFullDesc(it)}</p>
+<p>いまの：${eqLabel(cur)}<br>${eqFullDesc(cur)}</p>
+<p><small>${stuck ? '<span style="color:#ff8a7a">いまの装備は呪われていて外せない。解呪の巻物か商人の解呪で外せるようになる。</span>' : '持ち替えると、いまの装備はこの場所に置いていく。'}</small></p>`;
   showOverlay('装備品', body, [
-    ['持ち替える', () => { S.offerEquip = null; takeEquip(it); save(); updateHud(); }, true],
-    ['置いていく', () => { S.offerEquip = null; save(); }],
+    ['持ち替える', () => { S.offerEquip = null; takeEquip(it); save(); updateHud(); }, true, stuck],
+    ['置いていく', () => { S.offerEquip = null; save(); }, stuck],
   ]);
 }
 
@@ -1223,6 +1359,115 @@ function usePotion() {
   endTurn();
 }
 
+// ---------- 持ち物袋（未鑑定の薬・巻物） ----------
+function showBag() {
+  if (!S || S.over || busy) return;
+  const bag = S.p.bag;
+  const body = bag.length
+    ? `<p>使いたいものを選ぶ。名前に色や文字が書いてあるものは<b>未鑑定</b>で、使うか鑑定するまで正体がわからない。</p><p class="center">${bag.length}/${BAG_MAX}</p>`
+    : '<p class="center">持ち物袋は空っぽだ。</p>';
+  const btns = bag.map((it, i) => [`${ITEMS[it.kind].ch} ${bagName(it)}${isKnown(it) ? '' : '（未鑑定）'}`, () => showBagItem(i)]);
+  btns.push(['とじる', () => {}, true]);
+  showOverlay('🎒 持ち物袋', body, btns);
+}
+function showBagItem(i) {
+  const it = S.p.bag[i]; if (!it) return;
+  const d = BAG_DEFS[it.kind][it.t], verb = it.kind === 'mpotion' ? '飲む' : '読む';
+  const body = isKnown(it)
+    ? `<p><b>${d.name}</b><br>${d.desc}</p>`
+    : `<p><b>${bagName(it)}</b><br>${verb}まで効果はわからない。悪い効果のものもある。</p><p><small>同じ見た目のものは同じ正体。一度使えば、この冒険のあいだは名前がわかる。</small></p>`;
+  showOverlay(`${ITEMS[it.kind].ch} ${bagName(it)}`, body, [
+    [`${verb}（1ターン）`, () => useBagItem(i), true],
+    ['捨てる', () => { S.p.bag.splice(i, 1); log(`${bagName(it)}を捨てた。`); save(); updateHud(); }],
+    ['もどる', showBag],
+  ]);
+}
+function useBagItem(i) {
+  if (!S || S.over || busy) return;
+  const p = S.p, it = p.bag[i]; if (!it) return;
+  if (incapacitated()) return;
+  p.bag.splice(i, 1);
+  const was = isKnown(it), look = bagName(it);
+  identify(it.kind, it.t);
+  const d = BAG_DEFS[it.kind][it.t];
+  log(was ? `${d.name}を${it.kind === 'mpotion' ? '飲んだ' : '読んだ'}。` : `${look}は${d.name}だった！`, d.bad ? 'bad' : 'good');
+  if (applyBag(it)) return; // 選択画面を出すものは、選んだあとにターンが進む
+  endTurn();
+}
+// true を返すと endTurn はあとで呼ぶ
+function applyBag(it) {
+  const p = S.p;
+  switch (it.kind + ':' + it.t) {
+    case 'mpotion:heal':
+      p.maxHp += 2; p.hp = p.maxHp; p.poison = 0;
+      popup(p.x, p.y, 'HP全快', '#8fe388'); sfx('level'); break;
+    case 'mpotion:might': p.atk++; popup(p.x, p.y, '攻+1', '#ffb347'); log('力がみなぎる。攻撃+1', 'good'); break;
+    case 'mpotion:light': {
+      const add = Math.min(80, p.maxOil - p.oil); p.oil += add;
+      popup(p.x, p.y, `🪔+${add}`, '#ffd36e'); break;
+    }
+    case 'mpotion:poison': p.poison = Math.max(p.poison || 0, 8); popup(p.x, p.y, '☠', '#b98aff'); sfx('hurt'); break;
+    case 'mpotion:sleep': p.sleep = Math.max(p.sleep || 0, 4); popup(p.x, p.y, '💤', '#9ad'); break;
+    case 'mpotion:confuse': p.conf = Math.max(p.conf || 0, 6); popup(p.x, p.y, '💫', '#fff'); break;
+    case 'mscroll:enhance': {
+      const slots = ['weapon', 'armor', 'charm'].filter(sl => p.eq[sl]);
+      if (!slots.length) { log('強化できる装備がない。巻物は灰になった。'); break; }
+      showOverlay('強化の巻物', '<p>強化する装備を選ぶ（最大+3）。</p>', slots.map(sl => {
+        const c = curEquip(sl);
+        return [`${SLOT_NAME[sl]}：${eqLabel(c)}`, () => { enhanceSlot(sl); afterChoice(); }, false, c.plus >= 3];
+      }).concat([['やめる（巻物は失われる）', afterChoice]]));
+      return true;
+    }
+    case 'mscroll:uncurse': {
+      const n = uncurseAll();
+      log(n ? '装備の呪いが解けた！' : '呪われた装備はなかった。', n ? 'good' : ''); break;
+    }
+    case 'mscroll:identify': {
+      const u = p.bag.find(b => !isKnown(b));
+      if (!u) { log('鑑定するものがなかった。'); break; }
+      const look = bagName(u); identify(u.kind, u.t);
+      log(`${look}は${bagName(u)}だとわかった。`, 'good'); break;
+    }
+    case 'mscroll:teleport': {
+      const spots = [];
+      for (let i = 0; i < W * H; i++) { const x = i % W, y = (i / W) | 0; if (S.map[i] === FLOOR && !blockedAt(x, y) && !npcAt(x, y)) spots.push([x, y]); }
+      const s = pick(spots);
+      if (s) { p.x = s[0]; p.y = s[1]; p.vx = s[0]; p.vy = s[1]; computeFov(); log('体がふっと消え、別の場所に現れた。'); }
+      break;
+    }
+    case 'mscroll:slumber': {
+      const t = S.enemies.filter(e => visible(e.x, e.y) && !MONSTERS[e.kind].boss);
+      for (const e of t) { e.stun = Math.max(e.stun || 0, 6); popup(e.x, e.y, '💤', '#9ad'); }
+      log(t.length ? `見えている敵${t.length}体が眠った。` : '眠らせる敵がいなかった。'); break;
+    }
+    case 'mscroll:summon': spawnNear(3); sfx('hurt'); break;
+  }
+  return false;
+}
+function afterChoice() { save(); endTurn(); }
+function enhanceSlot(sl) {
+  const p = S.p, m = p.eqm[sl];
+  if (!p.eq[sl] || m.plus >= 3) return false;
+  m.plus++;
+  if (sl === 'charm') { p.maxHp += PLUS_HP; p.hp += PLUS_HP; }
+  log(`${eqLabel(curEquip(sl))}に強化した！（${plusDesc(sl, 1)}）`, 'good'); sfx('level');
+  if (m.plus >= 3) unlock('plus3');
+  return true;
+}
+function uncurseAll() {
+  const p = S.p; let n = 0;
+  for (const sl of ['weapon', 'armor', 'charm']) {
+    const m = p.eqm[sl];
+    if (!p.eq[sl] || !m.cursed) continue;
+    n++; m.cursed = false;
+    if (m.plus < 0) {
+      if (sl === 'charm') { p.maxHp -= m.plus * PLUS_HP; }
+      m.plus = 0;
+    }
+  }
+  return n;
+}
+
 function useBomb() {
   if (!S || S.over || busy || S.p.bombs <= 0) return;
   if (incapacitated()) return;
@@ -1455,6 +1700,7 @@ function updateHud() {
   $('fireBtn').innerHTML = bow ? '🏹 <b>∞</b>' : `🎯 <b>${p.stars || 0}</b>`;
   $('fireBtn').disabled = !bow && !(p.stars > 0);
   $('potionN').textContent = p.potions; $('bombN').textContent = p.bombs; $('oilN').textContent = p.oils || 0;
+  $('bagN').textContent = (p.bag || []).length; $('bagBtn').disabled = !(p.bag && p.bag.length);
   $('potionBtn').disabled = p.potions <= 0; $('bombBtn').disabled = p.bombs <= 0; $('oilBtn').disabled = !(p.oils > 0);
   const colors = { good: '#9be38f', bad: '#ff8a7a', warn: '#ffd36e' };
   $('log').innerHTML = S.logs.slice(-3).map(l => `<div style="color:${colors[l.cls] || ''}">${l.msg}</div>`).join('');
@@ -1526,6 +1772,7 @@ function showRules(back) {
 <li><b>タップ</b>：自分から見てタップした方向へ1歩</li>
 <li>敵のいる方向へ進むと<b>攻撃</b>。何をしても1ターン進み、そのあと敵が動く</li>
 <li>⏳待つ：その場で1ターン休む（2ターンに1回HP+1）</li>
+<li>🎒持ち物袋：拾った薬や巻物を選んで使う</li>
 <li>☰メニュー：地図・装備・覚えた技の確認、帰還、あきらめる</li></ul>
 <h3>灯油と視界</h3>
 <ul><li>灯油は1ターンごとに1減る。残りが多いほど遠くまで見える（100超:5.5マス／51〜100:4.5／21〜50:3.5／1〜20:2.5）</li>
@@ -1561,14 +1808,31 @@ function showRules(back) {
 <li>🪔 灯油：拾うと持ち物に入る。画面下の🪔ボタンで好きなときに使い、灯油+60（最大量まで。満タンのときは使えない）</li>
 <li>📜 地図の巻物：その階の地図がわかる</li>
 <li>🗡️ 剣のかけら：攻撃+1　🛡️ 盾のかけら：防御+1</li>
-<li>⭐ 投げ星：🎯ボタンで投げる（上の「遠距離攻撃」参照）</li></ul>
+<li>⭐ 投げ星：🎯ボタンで投げる（上の「遠距離攻撃」参照）</li>
+<li>🧴 謎の薬・📃 謎の巻物：🎒持ち物袋に入る（下の「持ち物袋と未鑑定アイテム」参照）</li></ul>
+<h3>持ち物袋と未鑑定アイテム</h3>
+<ul><li>🧴薬と📃巻物は拾うと<b>🎒持ち物袋</b>に入る（最大${BAG_MAX}個）。画面下の🎒ボタンで開き、選んで使う（1ターン）か捨てる</li>
+<li>最初は「赤い薬」「「ラヌ」の巻物」のように<b>見た目の名前</b>しかわからない。見た目と正体の組み合わせは<b>冒険ごとに変わる</b></li>
+<li>一度使うと正体がわかり、その冒険のあいだは同じ見た目のものが本当の名前で表示される</li>
+<li>📃鑑定の巻物や、商人の🔍鑑定（${SHOP_FEE.identify}G）でも正体がわかる</li>
+<li>悪い効果のものもあるので、敵のいない安全な場所で試すのがおすすめ</li></ul>
+<p><b>薬</b></p><ul>${Object.values(MPOTIONS).map(d => `<li>${d.bad ? '⚠️ ' : ''}${d.name}：${d.desc}</li>`).join('')}</ul>
+<p><b>巻物</b></p><ul>${Object.values(MSCROLLS).map(d => `<li>${d.bad ? '⚠️ ' : ''}${d.name}：${d.desc}</li>`).join('')}</ul>
 <h3>装備品</h3>
 <p>武器・防具・装飾品を1つずつ装備できる（青く光るアイテム）。空きがあれば自動で装備し、すでに装備していれば持ち替えるか選べる。置いていった装備は床に残る。</p>
 <p><b>武器</b></p><ul>${eqs('weapon')}</ul><p><b>防具</b></p><ul>${eqs('armor')}</ul><p><b>装飾品</b></p><ul>${eqs('charm')}</ul>
+<h3>装備の強化と呪い</h3>
+<ul><li>装備には<b>強化値</b>（+1〜+3）がつくことがある。武器は攻撃、防具は防御が強化値ぶん上がり、装飾品は強化値1につき最大HP+${PLUS_HP}</li>
+<li>床・宝箱・祠で見つけた装備は「鋼の剣？」のように表示され、<b>強化値は装備するまでわからない</b>。深い階ほど+2・+3が出やすい</li>
+<li>B2F以降の装備はまれに<b>呪われて</b>いる。呪われた装備は強化値がマイナス（-1か-2）で、<b>外せない</b>（同じ種類の装備に持ち替えられない）</li>
+<li>呪いは📃解呪の巻物か、商人の🕯️解呪（${SHOP_FEE.uncurse}G）で解ける。解くとマイナスの強化値は0に戻り、外せるようになる</li>
+<li>📃強化の巻物や商人の⚒️鍛冶（${SHOP_FEE.smith}G）で、装備中の1つを+1できる（最大+3）。呪われた装備も強化できるが、呪いは残る</li>
+<li>商人が売る装備は強化値0で、呪われていない</li></ul>
 <h3>金貨と商人</h3>
 <ul><li>💰 金貨は床の金貨袋や、敵を倒したとき（35%）に手に入る。冒険が終わると消える</li>
 <li>🧙 旅の商人はB3F・B7F・B11F…（4階ごと）にいる。ぶつかると店が開く（ターンは進まない）</li>
-<li>品物：回復薬30G・灯油25G・爆弾30G・投げ星×3 20G・鍵35G・その階限りの装備品1つ</li></ul>
+<li>品物：回復薬30G・灯油25G・爆弾30G・投げ星×3 20G・鍵35G・強化の巻物70G（1つ）・その階限りの装備品1つ</li>
+<li>サービス：🔍鑑定${SHOP_FEE.identify}G・🕯️解呪${SHOP_FEE.uncurse}G・⚒️鍛冶${SHOP_FEE.smith}G（どれも何度でも）</li></ul>
 <h3>宝箱・イベント・仲間</h3>
 <ul>${Object.values(NPCS).filter(n => n.ch !== '🧙').map(n => `<li>${n.ch} ${n.name}：${n.desc}</li>`).join('')}
 <li>🔑 鍵は宝箱のある階に落ちていることが多い。商人からも買える</li>
@@ -1630,6 +1894,9 @@ function resume(saved) {
   if (!S.lastDir) S.lastDir = [0, 1];
   if (!S.p.eq) S.p.eq = { weapon: null, armor: null, charm: null };
   if (!S.traps) S.traps = [];
+  if (!S.p.eqm) S.p.eqm = emptyMods();
+  if (!S.p.bag) S.p.bag = [];
+  if (!S.ids) S.ids = initIds();
   if (S.won && !S.returned && S.depth === MAX_FLOOR && !S.enemies.some(e => e.kind === 'boss') && !S.map.includes(STAIRS)) {
     // 旧バージョンで踏破済みのセーブ: 階段を出しておく
     const i = S.map.indexOf(FLOOR); if (i >= 0) S.map[i] = STAIRS;
@@ -1708,7 +1975,7 @@ function showEnd() {
 $('menuBtn').addEventListener('click', () => {
   if (!S || S.over) return;
   const learned = (S.p.skills || []).map(k => `<p><b>${SKILLS[k].ch} ${SKILLS[k].name}</b>（${SKILLS[k].type === 'active' ? '使う技' : '常に効く'}）<br>${SKILLS[k].desc}</p>`).join('');
-  const eqHtml = ['weapon', 'armor', 'charm'].map(sl => { const id = S.p.eq[sl]; return `<p><b>${SLOT_NAME[sl]}</b>：${id ? `${EQUIPS[id].ch} ${EQUIPS[id].name}（${equipDesc(id)}）` : 'なし'}</p>`; }).join('');
+  const eqHtml = ['weapon', 'armor', 'charm'].map(sl => { const c = curEquip(sl); return `<p><b>${SLOT_NAME[sl]}</b>：${c ? `${eqLabel(c)}（${eqFullDesc(c)}）` : 'なし'}</p>`; }).join('');
   const petHtml = S.pet ? `<p>${S.pet.ch} <b>${S.pet.name}</b>（HP${S.pet.hp}/${S.pet.maxHp} 攻${S.pet.atk}）</p>` : '';
   const rule = S.rule ? `<p>${RULES[S.rule].ch} <b>${RULES[S.rule].name}</b>：${RULES[S.rule].desc}</p>` : '';
   const btns = [['続ける', () => {}, true], ['🗺️ 地図を見る', showMap], ['📘 ルール解説', () => showRules(() => {})]];
@@ -1739,6 +2006,7 @@ $('oilBtn').addEventListener('click', useOil);
 $('fireBtn').addEventListener('click', fire);
 $('bombBtn').addEventListener('click', useBomb);
 $('waitBtn').addEventListener('click', waitTurn);
+$('bagBtn').addEventListener('click', showBag);
 
 // ---------- input ----------
 let touch = null, repeatTimer = null;
@@ -1809,6 +2077,7 @@ window.addEventListener('keydown', e => {
   else if (e.key === '0' || e.key === 'o') useOil();
   else if (e.key === 'f') fire();
   else if (e.key === '2') useBomb();
+  else if (e.key === 'i' || e.key === 'b') showBag();
   else if (/^[3-8]$/.test(e.key) && S) { const act = (S.p.skills || []).filter(k => SKILLS[k].type === 'active'); const k = act[+e.key - 3]; if (k) useSkill(k); }
 });
 document.addEventListener('gesturestart', e => e.preventDefault());
