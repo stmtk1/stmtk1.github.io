@@ -65,3 +65,5 @@ html, body {
 #skills button span { font-size: 11px; color: #d8c9a8; margin-top: 2px; white-space: nowrap; }
 #skills button:disabled { opacity: .45; }
 #skills button:active { background: #4a3a22; }
+.panel ul { padding-left: 1.2em; margin: 4px 0 8px; }
+.panel li { margin: 3px 0; }

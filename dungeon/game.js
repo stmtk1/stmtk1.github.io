@@ -3,7 +3,10 @@
 
 const W = 32, H = 32;
 const WALL = 0, FLOOR = 1, STAIRS = 2;
-const MAX_FLOOR = 10;
+const MAX_FLOOR = 10; // 深淵の目がいる階（踏破後も深層へ続けられる）
+const isBossFloor = d => d % 10 === 0;
+const isMidFloor = d => d % 5 === 0 && d % 10 !== 0;
+const isGuardFloor = d => isBossFloor(d) || isMidFloor(d);
 const VIEW_COLS = 11;
 const SAVE_KEY = 'tomoshibi-save-v1';
 const BEST_KEY = 'tomoshibi-best-v1';
@@ -25,10 +28,14 @@ const MONSTERS = {
   rat:   { name: '苔ネズミ',   ch: '🐀', hp: 4,  atk: 2,  def: 0, xp: 2,  min: 1, max: 4 },
   bat:   { name: '影コウモリ', ch: '🦇', hp: 5,  atk: 3,  def: 0, xp: 3,  min: 1, max: 6, erratic: true },
   snake: { name: '毒ヘビ',     ch: '🐍', hp: 8,  atk: 3,  def: 1, xp: 5,  min: 3, max: 8, poison: true },
-  skel:  { name: '骨の兵士',   ch: '💀', hp: 13, atk: 5,  def: 2, xp: 7,  min: 4, max: 10 },
-  ghost: { name: 'さまよう灯', ch: '👻', hp: 9,  atk: 6,  def: 1, xp: 8,  min: 5, max: 10, phase: true },
-  golem: { name: '石くれ',     ch: '🗿', hp: 24, atk: 8,  def: 4, xp: 12, min: 7, max: 10, slow: true },
-  boss:  { name: '深淵の目',   ch: '👁️', hp: 70, atk: 9,  def: 4, xp: 0,  boss: true },
+  skel:  { name: '骨の兵士',   ch: '💀', hp: 13, atk: 5,  def: 2, xp: 7,  min: 4, max: 999 },
+  ghost: { name: 'さまよう灯', ch: '👻', hp: 9,  atk: 6,  def: 1, xp: 8,  min: 5, max: 999, phase: true },
+  golem: { name: '石くれ',     ch: '🗿', hp: 24, atk: 8,  def: 4, xp: 12, min: 7, max: 999, slow: true },
+  shade: { name: '深層の影',   ch: '🌑', hp: 22, atk: 10, def: 3, xp: 16, min: 11, max: 999, phase: true },
+  wyrm:  { name: '炎の竜',     ch: '🐉', hp: 45, atk: 13, def: 5, xp: 28, min: 13, max: 999, slow: true },
+  spider:{ name: '灯喰らい',   ch: '🕷️', hp: 45, atk: 7,  def: 2, xp: 30, mid: true, drain: 12 },
+  scorp: { name: '大サソリ',   ch: '🦂', hp: 55, atk: 8,  def: 3, xp: 35, mid: true, poison: true },
+  boss:  { name: '深淵の目',   ch: '👁️', hp: 70, atk: 9,  def: 4, xp: 50, boss: true },
 };
 
 const ITEMS = {
@@ -38,6 +45,52 @@ const ITEMS = {
   shield: { ch: '🛡️', name: '盾のかけら' },
   scroll: { ch: '📜', name: '地図の巻物' },
   bomb:   { ch: '💣', name: '爆弾' },
+};
+
+// 装備品（武器・防具・装飾品 各1つ）。min: 出始める階
+const EQUIPS = {
+  dagger:  { slot: 'weapon', name: '錆びた短剣', ch: '🔪', atk: 1, min: 1 },
+  sword2:  { slot: 'weapon', name: '鋼の剣',     ch: '⚔️', atk: 3, min: 3 },
+  spear:   { slot: 'weapon', name: '灯火の槍',   ch: '🔱', atk: 3, light: 1, min: 5 },
+  axe:     { slot: 'weapon', name: '大斧',       ch: '🪓', atk: 6, def: -1, min: 7 },
+  leather: { slot: 'armor',  name: '革の鎧',     ch: '🦺', def: 1, min: 1 },
+  cloak:   { slot: 'armor',  name: '影の外套',   ch: '🧥', def: 1, dodge: 0.15, min: 3 },
+  chain:   { slot: 'armor',  name: '鎖かたびら', ch: '🥋', def: 3, min: 4 },
+  plate:   { slot: 'armor',  name: '鋼の鎧',     ch: '🪖', def: 5, min: 8 },
+  ring:    { slot: 'charm',  name: '命の指輪',   ch: '💍', hp: 12, min: 1 },
+  owleye:  { slot: 'charm',  name: '梟の瞳',     ch: '🧿', light: 1, min: 2 },
+  amber:   { slot: 'charm',  name: '琥珀の護符', ch: '🔶', oilSave: 1, min: 2 },
+  fang:    { slot: 'charm',  name: '牙の首飾り', ch: '📿', vamp: 2, min: 3 },
+  coin:    { slot: 'charm',  name: '幸運の金貨', ch: '🪙', crit: 0.15, min: 4 },
+};
+const SLOT_NAME = { weapon: '武器', armor: '防具', charm: '装飾品' };
+function equipDesc(id) {
+  const e = EQUIPS[id], t = [];
+  if (e.atk) t.push(`攻撃${e.atk > 0 ? '+' : ''}${e.atk}`);
+  if (e.def) t.push(`防御${e.def > 0 ? '+' : ''}${e.def}`);
+  if (e.hp) t.push(`最大HP+${e.hp}`);
+  if (e.light) t.push(`灯り+${e.light}マス`);
+  if (e.dodge) t.push(`回避+${Math.round(e.dodge * 100)}%`);
+  if (e.oilSave) t.push('灯油の減り半分');
+  if (e.vamp) t.push(`倒すとHP+${e.vamp}`);
+  if (e.crit) t.push(`会心+${Math.round(e.crit * 100)}%`);
+  return t.join('・');
+}
+
+// 特殊ルールの階
+const RULES = {
+  dark:     { name: '暗闇の階',   ch: '🌑', desc: '灯りの届く範囲が1.5マス狭い' },
+  treasure: { name: '宝物庫の階', ch: '💰', desc: '敵が5体多いが、アイテムが3つ多く装備品も必ずある' },
+  swarm:    { name: '群れの階',   ch: '🐾', desc: '敵が湧く間隔が半分（10ターンごと）' },
+  calm:     { name: '静寂の階',   ch: '🌙', desc: '敵の眠りが深く、すぐ隣に来るまで起きない' },
+};
+
+// 罠（灯りで近く=2.5マス以内を照らすと見つかる。見つけた罠は踏んでも作動しない）
+const TRAPS = {
+  spike: { name: 'トゲの罠',   ch: '📍', desc: '3＋階数÷2のダメージ' },
+  gas:   { name: '毒ガスの罠', ch: '☁️', desc: '毒（5ターン、毎ターン1ダメージ）' },
+  alarm: { name: '警報の罠',   ch: '🔔', desc: 'この階の敵がすべて目を覚まし、さらに2体湧く' },
+  pit:   { name: '落とし穴',   ch: '🕳️', desc: '3ダメージを受けて下の階に落ちる' },
 };
 
 const CLASSES = {
@@ -73,6 +126,13 @@ const ACHS = [
   { id: 'skills5',       name: '技の探求者',     desc: '1回の冒険で技を5つ覚える' },
 ];
 const ACH_REWARD = 10;
+ACHS.push(
+  { id: 'midboss', name: '番人を討つ',   desc: '5階ごとの中ボスを倒す' },
+  { id: 'deep15',  name: '深淵の先へ',   desc: 'B15Fに到達する' },
+  { id: 'deep20',  name: '底なしの迷宮', desc: 'B20Fに到達する' },
+  { id: 'secret',  name: '隠し部屋',     desc: '隠し部屋を見つける' },
+  { id: 'equip3',  name: '全身装備',     desc: '武器・防具・装飾品をそろえる' },
+);
 
 // ---------- 技 ----------
 // active: ボタンで使う（cd=再使用までのターン）／passive: 覚えた時点から常に効く
@@ -161,7 +221,21 @@ function genFloor(depth) {
     connected.push(best[0]); rest.splice(rest.indexOf(best[0]), 1);
   }
   for (let i = 0; i < 2; i++) carve(pick(rooms), pick(rooms)); // ループを少し
-  return { map, rooms };
+  // 隠し部屋: 岩盤の中に3x3の部屋を掘り、通路とは「ひび割れた壁」1枚でつなぐ
+  let secret = null;
+  for (let t = 0; t < 300 && !secret; t++) {
+    const rx = ri(2, W - 6), ry = ri(2, H - 6);
+    let solid = true;
+    for (let y = ry - 1; y <= ry + 3 && solid; y++) for (let x = rx - 1; x <= rx + 3; x++) if (map[y * W + x] !== WALL) { solid = false; break; }
+    if (!solid) continue;
+    const doors = [[rx + 1, ry - 1, 0, -1], [rx + 1, ry + 3, 0, 1], [rx - 1, ry + 1, -1, 0], [rx + 3, ry + 1, 1, 0]]
+      .filter(([dx, dy, ox, oy]) => inB(dx + ox, dy + oy) && map[(dy + oy) * W + dx + ox] === FLOOR);
+    if (!doors.length) continue;
+    const [dx, dy] = pick(doors);
+    for (let y = ry; y < ry + 3; y++) for (let x = rx; x < rx + 3; x++) map[y * W + x] = FLOOR;
+    secret = { door: [dx, dy], room: { x: rx, y: ry, w: 3, h: 3 }, found: false, opened: false };
+  }
+  return { map, rooms, secret };
 }
 
 function bfs(map, sx, sy, passAll) {
@@ -182,17 +256,36 @@ function bfs(map, sx, sy, passAll) {
 
 function makeMonster(kind, x, y, depth) {
   const m = MONSTERS[kind];
-  const bonus = m.boss ? 0 : Math.max(0, depth - m.min);
-  const hp = m.boss ? m.hp : Math.round((m.hp + bonus * 2) * 1.25);
-  return { kind, x, y, hp, maxHp: hp, atk: m.atk + Math.round(bonus * 0.75), def: m.def + (bonus >> 2), awake: false, vx: x, vy: y };
+  let hp, atk, def;
+  if (m.boss || m.mid) {
+    const k = Math.max(0, depth - (m.boss ? 10 : 5)); // 深い階ほど強くなる
+    hp = Math.round(m.hp * (1 + k * 0.12)); atk = m.atk + Math.round(k * 0.6); def = m.def + Math.floor(k / 4);
+  } else {
+    const bonus = Math.max(0, depth - m.min);
+    hp = Math.round((m.hp + bonus * 2) * 1.25); atk = m.atk + Math.round(bonus * 0.75); def = m.def + (bonus >> 2);
+  }
+  return { kind, x, y, hp, maxHp: hp, atk, def, awake: false, vx: x, vy: y };
+}
+
+function kindsFor(depth) {
+  return Object.keys(MONSTERS).filter(k => { const m = MONSTERS[k]; return !m.boss && !m.mid && depth >= m.min && depth <= m.max; });
+}
+function randomEquip(depth) {
+  const ok = Object.keys(EQUIPS).filter(k => EQUIPS[k].min <= depth);
+  // 深い階ほど強い装備が出やすい
+  const w = ok.map(k => 1 + EQUIPS[k].min), tot = w.reduce((a, b) => a + b, 0);
+  let r = rnd() * tot;
+  for (let i = 0; i < ok.length; i++) { r -= w[i]; if (r < 0) return ok[i]; }
+  return ok[ok.length - 1];
 }
 
 function newFloor(depth) {
   if (S.mode === 'daily') rngState = strSeed(`${S.date}#${depth}`);
-  const { map, rooms } = genFloor(depth);
+  const { map, rooms, secret } = genFloor(depth);
   S.map = map; S.depth = depth;
   S.seen = new Array(W * H).fill(0);
-  S.enemies = []; S.items = [];
+  S.enemies = []; S.items = []; S.traps = []; S.secret = secret; S.fall = false;
+  S.rule = depth >= 2 && !isGuardFloor(depth) && rnd() < 0.35 ? pick(Object.keys(RULES)) : null;
   const start = rooms[0];
   S.p.x = start.cx; S.p.y = start.cy; S.p.vx = S.p.x; S.p.vy = S.p.y;
   const dist = bfs(map, start.cx, start.cy);
@@ -206,14 +299,17 @@ function newFloor(depth) {
     }
     return null;
   };
-  if (depth < MAX_FLOOR) {
+  if (!isGuardFloor(depth)) {
     map[idx(far.cx, far.cy)] = STAIRS; occupied.add(idx(far.cx, far.cy));
   } else {
-    S.enemies.push(makeMonster('boss', far.cx, far.cy, depth)); occupied.add(idx(far.cx, far.cy));
+    // ボス・中ボスの階: 倒すと階段が現れる
+    const kind = isBossFloor(depth) ? 'boss' : ((depth - 5) / 10) % 2 === 0 ? 'spider' : 'scorp';
+    const g = makeMonster(kind, far.cx, far.cy, depth); g.guard = true;
+    S.enemies.push(g); occupied.add(idx(far.cx, far.cy));
   }
   const others = rooms.slice(1);
-  const kinds = Object.keys(MONSTERS).filter(k => !MONSTERS[k].boss && depth >= MONSTERS[k].min && depth <= MONSTERS[k].max);
-  const nEnemies = 6 + depth;
+  const kinds = kindsFor(depth);
+  const nEnemies = Math.min(24, 6 + depth) + (S.rule === 'treasure' ? 5 : 0);
   for (let i = 0; i < nEnemies; i++) {
     const p = freeIn(pick(others)); if (!p) continue;
     S.enemies.push(makeMonster(pick(kinds), p[0], p[1], depth));
@@ -222,16 +318,35 @@ function newFloor(depth) {
   if (depth % 2 === 1) loot.push('potion');
   const pool = ['potion', 'potion', 'oil', 'sword', 'shield', 'scroll', 'bomb', 'bomb'];
   const extra = ri(2, 3);
-  for (let i = 0; i < extra; i++) loot.push(pick(pool));
+  for (let i = 0; i < extra + (S.rule === 'treasure' ? 3 : 0); i++) loot.push(pick(pool));
+  if (S.rule === 'treasure' || rnd() < 0.4) loot.push('equip');
   for (const kind of loot) {
     const p = freeIn(pick(rooms)); if (!p) continue;
-    S.items.push({ kind, x: p[0], y: p[1] });
+    S.items.push(kind === 'equip' ? { kind, eq: randomEquip(depth), x: p[0], y: p[1] } : { kind, x: p[0], y: p[1] });
+  }
+  if (secret) {
+    const r = secret.room;
+    S.items.push({ kind: 'equip', eq: randomEquip(depth + 2), x: r.x + 1, y: r.y + 1 });
+    S.items.push({ kind: pick(['potion', 'oil', 'bomb']), x: r.x, y: r.y + 2 });
+    S.items.push({ kind: pick(['sword', 'shield', 'potion']), x: r.x + 2, y: r.y });
+  }
+  // 罠
+  const nTraps = Math.min(6, 1 + Math.floor(depth / 3));
+  const tk = Object.keys(TRAPS).filter(k => k !== 'pit' || !isGuardFloor(depth));
+  for (let i = 0; i < nTraps; i++) {
+    const p = freeIn(pick(others)); if (!p || S.items.some(it => it.x === p[0] && it.y === p[1])) continue;
+    S.traps.push({ kind: pick(tk), x: p[0], y: p[1], found: false });
   }
   computeFov();
   if (depth >= 5) unlock('b5');
+  if (depth >= 15) unlock('deep15');
+  if (depth >= 20) unlock('deep20');
   if (depth > 1 && cls().bombPerFloor) { S.p.bombs += cls().bombPerFloor; log('魔力で爆弾をひとつ作り出した。'); }
   if (depth === MAX_FLOOR) log('空気が重い……最深部だ。何かがこちらを見ている。', 'warn');
+  else if (isBossFloor(depth)) log(`地下${depth}階。深淵の目が、より大きくなって待ち構えている……`, 'warn');
+  else if (isMidFloor(depth)) log(`地下${depth}階。番人の気配がする。倒さなければ階段は現れない。`, 'warn');
   else log(`地下${depth}階に降りた。`);
+  if (S.rule) log(`${RULES[S.rule].ch} ${RULES[S.rule].name}：${RULES[S.rule].desc}`, 'warn');
 }
 
 // ---------- state ----------
@@ -247,6 +362,7 @@ function newGame(clsKey = 'warrior', mode = 'normal') {
     depth: 1, turns: 0, kills: 0, logs: [], over: false, won: false, usedPotion: false,
   };
   S.p.skills = [START_SKILL[clsKey]]; S.p.cd = {}; S.lastDir = [0, 1];
+  S.p.eq = { weapon: null, armor: null, charm: null };
   newFloor(1);
   log(daily ? `今日の迷宮（${S.date}）に挑む。` : '灯りが尽きる前に、迷宮の底へ。');
   META.runs++; saveMeta();
@@ -275,7 +391,7 @@ function finishRun() {
   if (S.mode === 'daily') {
     unlock('daily');
     const prev = META.daily[S.date];
-    const score = S.won ? 1000 - S.turns / 10 : S.depth * 10;
+    const score = runScore();
     if (!prev || score > prev.score) META.daily[S.date] = { score, depth: S.depth, won: S.won, turns: S.turns, cls: S.cls };
   }
   const earned = S.depth * 2 + S.kills + (S.won ? 30 : 0);
@@ -285,9 +401,11 @@ function finishRun() {
   recordBest();
 }
 
+// 踏破 > 到達階 > 早さ の順に評価
+function runScore() { return S.won ? 1000 + S.depth * 20 - S.turns / 1000 : S.depth * 10; }
 function recordBest() {
   const b = getBest();
-  const score = S.won ? 1000 - S.turns / 10 : S.depth * 10;
+  const score = runScore();
   if (!b || score > b.score) localStorage.setItem(BEST_KEY, JSON.stringify({ score, depth: S.depth, won: S.won, turns: S.turns, lv: S.p.lv }));
 }
 
@@ -299,9 +417,10 @@ function log(msg, cls) {
 // ---------- FOV ----------
 function lightRadius() {
   const o = S.p.oil;
-  const base = o > 100 ? 5.5 : o > 50 ? 4.5 : o > 20 ? 3.5 : o > 0 ? 2.5 : 1.5;
+  let base = o > 100 ? 5.5 : o > 50 ? 4.5 : o > 20 ? 3.5 : o > 0 ? 2.5 : 1.5;
+  if (S.rule === 'dark') base = Math.max(1.5, base - 1.5);
   // レベルが上がるほどランタンの扱いがうまくなり、少し遠くまで照らせる（灯りが消えると効果なし）
-  const bonus = o > 0 ? Math.min(1.5, (S.p.lv - 1) * 0.25) + (cls().light || 0) + (hasSkill('owl') ? 1 : 0) : 0;
+  const bonus = o > 0 ? Math.min(1.5, (S.p.lv - 1) * 0.25) + (cls().light || 0) + (hasSkill('owl') ? 1 : 0) + eqStat('light') : 0;
   return base + bonus;
 }
 let vis = new Float32Array(W * H);
@@ -331,11 +450,30 @@ function computeFov() {
   }
   // 一度通った場所（とその周囲）は明るいまま残す: seen = 2
   for (let y = py - 1; y <= py + 1; y++) for (let x = px - 1; x <= px + 1; x++) if (inB(x, y)) S.seen[idx(x, y)] = 2;
+  // 近くを照らすと罠と隠し部屋の亀裂が見つかる
+  for (const t of S.traps || []) {
+    if (!t.found && vis[idx(t.x, t.y)] > 0 && Math.hypot(t.x - px, t.y - py) <= 2.5) {
+      t.found = true; log(`${TRAPS[t.kind].ch} ${TRAPS[t.kind].name}を見つけた。（見つけた罠は踏んでも作動しない）`, 'warn');
+    }
+  }
+  const sc = S.secret;
+  if (sc && !sc.found && vis[idx(sc.door[0], sc.door[1])] > 0 && Math.hypot(sc.door[0] - px, sc.door[1] - py) <= 2.5) {
+    sc.found = true; log('壁にかすかな亀裂がある……押せば開きそうだ。', 'good');
+  }
 }
 const visible = (x, y) => inB(x, y) && vis[idx(x, y)] > 0;
 
 // ---------- turn logic ----------
 const enemyAt = (x, y) => S.enemies.find(e => e.x === x && e.y === y);
+
+function eqStat(k) {
+  let v = 0;
+  const eq = S && S.p.eq;
+  if (eq) for (const sl in eq) if (eq[sl] && EQUIPS[eq[sl]][k]) v += EQUIPS[eq[sl]][k];
+  return v;
+}
+const pAtk = () => S.p.atk + eqStat('atk');
+const pDef = () => S.p.def + eqStat('def');
 
 function dmgCalc(atk, def) { return Math.max(1, atk - def + ri(-1, 1)); }
 
@@ -348,8 +486,11 @@ function playerAct(dx, dy) {
     playerHit(e, 1, true); bump(p, dx, dy);
   } else if (walkable(tx, ty)) {
     p.x = tx; p.y = ty;
-    const it = S.items.find(i => i.x === tx && i.y === ty);
-    if (it) pickUp(it);
+    stepOn(tx, ty);
+  } else if (S.secret && S.secret.found && !S.secret.opened && S.secret.door[0] === tx && S.secret.door[1] === ty) {
+    S.secret.opened = true; S.map[idx(tx, ty)] = FLOOR;
+    log('ひび割れた壁を押し崩した。隠し部屋だ！', 'good');
+    unlock('secret');
   } else {
     return false;
   }
@@ -357,10 +498,30 @@ function playerAct(dx, dy) {
   return true;
 }
 
+// 足を踏み入れたマスの処理（アイテム・罠）
+function stepOn(x, y) {
+  const it = S.items.find(i => i.x === x && i.y === y);
+  if (it) pickUp(it);
+  const t = (S.traps || []).find(t => t.x === x && t.y === y);
+  if (!t || t.found) return;
+  S.traps.splice(S.traps.indexOf(t), 1);
+  const p = S.p, tr = TRAPS[t.kind];
+  log(`${tr.ch} ${tr.name}を踏んだ！`, 'bad');
+  switch (t.kind) {
+    case 'spike': hurtPlayer(3 + Math.floor(S.depth / 2), tr.name); break;
+    case 'gas': p.poison = Math.max(p.poison, 5); log('毒に冒された。', 'bad'); break;
+    case 'alarm':
+      for (const e of S.enemies) e.awake = true;
+      spawnWanderer(); spawnWanderer();
+      log('けたたましい音が迷宮に響く！', 'bad'); break;
+    case 'pit': hurtPlayer(3, tr.name); S.fall = true; break;
+  }
+}
+
 function playerHit(e, mult, canCrit) {
-  let d = Math.round(dmgCalc(S.p.atk, e.def) * mult);
+  let d = Math.round(dmgCalc(pAtk(), e.def) * mult);
   let color = '#ffd36e';
-  if (canCrit && hasSkill('crit') && rnd() < 0.2) { d *= 2; color = '#ff9f43'; }
+  if (canCrit && rnd() < (hasSkill('crit') ? 0.2 : 0) + eqStat('crit')) { d *= 2; color = '#ff9f43'; }
   e.hp -= d; e.awake = true;
   popup(e.x, e.y, `-${d}`, color); flash(e);
   if (e.hp <= 0) killEnemy(e);
@@ -376,13 +537,25 @@ function killEnemy(e) {
   unlock('kill1');
   if (META.totalKills >= 100) unlock('kills100');
   if (Object.keys(MONSTERS).every(k => META.kills[k])) unlock('bestiary');
-  if (m.boss) {
-    log(`${m.name}を倒した！ 迷宮に光が満ちていく……`, 'good');
-    S.won = true; S.over = true;
-    setTimeout(showEnd, 700);
-    return;
+  if (m.boss || m.mid) {
+    S.map[idx(e.x, e.y)] = STAIRS; S.seen[idx(e.x, e.y)] = 1;
+    // 隣に装備品を落とす
+    const spot = DIRS.map(([dx, dy]) => [e.x + dx, e.y + dy]).find(([x, y]) => tile(x, y) === FLOOR && !S.items.some(i => i.x === x && i.y === y));
+    if (spot) S.items.push({ kind: 'equip', eq: randomEquip(S.depth + 3), x: spot[0], y: spot[1] });
+    if (m.mid) unlock('midboss');
+    if (m.boss && !S.won) {
+      S.won = true;
+      unlock('clear');
+      if (CLASSES[S.cls]) unlock('clear_' + S.cls);
+      if (!S.usedPotion) unlock('nopotion');
+      log(`${m.name}を倒した！ 迷宮に光が満ちていく……`, 'good');
+      setTimeout(showClearChoice, 700);
+    } else {
+      log(`${m.name}を倒した！ 下への階段が現れた。`, 'good');
+    }
   }
-  if (hasSkill('vampire')) { const h = Math.min(3, S.p.maxHp - S.p.hp); if (h > 0) { S.p.hp += h; popup(S.p.x, S.p.y, `+${h}`, '#8fe388'); } }
+  const vamp = (hasSkill('vampire') ? 3 : 0) + eqStat('vamp');
+  if (vamp) { const h = Math.min(vamp, S.p.maxHp - S.p.hp); if (h > 0) { S.p.hp += h; popup(S.p.x, S.p.y, `+${h}`, '#8fe388'); } }
   log(`${m.name}を倒した。(+${m.xp}経験)`);
   gainXp(m.xp);
 }
@@ -406,6 +579,7 @@ function gainXp(n) {
 
 function pickUp(it) {
   const p = S.p;
+  if (it.kind === 'equip') { offerEquip(it); return; }
   S.items.splice(S.items.indexOf(it), 1);
   META.items[it.kind] = (META.items[it.kind] || 0) + 1; saveMeta();
   if (Object.keys(ITEMS).every(k => META.items[k])) unlock('collector');
@@ -416,9 +590,70 @@ function pickUp(it) {
     case 'sword': p.atk++; log('剣のかけらで武器を鍛えた。攻撃+1', 'good'); break;
     case 'shield': p.def++; log('盾のかけらで守りを固めた。防御+1', 'good'); break;
     case 'scroll':
-      for (let i = 0; i < W * H; i++) if (S.map[i] !== WALL && !S.seen[i]) S.seen[i] = 1;
+      for (let i = 0; i < W * H; i++) {
+        const x = i % W, y = (i / W) | 0, sr = S.secret && !S.secret.opened && S.secret.room;
+        if (sr && x >= sr.x && x < sr.x + sr.w && y >= sr.y && y < sr.y + sr.h) continue;
+        if (S.map[i] !== WALL && !S.seen[i]) S.seen[i] = 1;
+      }
       log('地図の巻物を読んだ。この階の構造がわかった。', 'good'); break;
   }
+}
+
+// ---------- 装備 ----------
+function setEquip(slot, id) {
+  const p = S.p, old = p.eq[slot];
+  if (old && EQUIPS[old].hp) { p.maxHp -= EQUIPS[old].hp; p.hp = Math.min(p.hp, p.maxHp); }
+  p.eq[slot] = id;
+  if (id && EQUIPS[id].hp) { p.maxHp += EQUIPS[id].hp; p.hp += EQUIPS[id].hp; }
+  if (p.eq.weapon && p.eq.armor && p.eq.charm) unlock('equip3');
+  return old;
+}
+function takeEquip(it) {
+  const e = EQUIPS[it.eq];
+  S.items.splice(S.items.indexOf(it), 1);
+  META.equips = META.equips || {};
+  META.equips[it.eq] = (META.equips[it.eq] || 0) + 1; saveMeta();
+  const old = setEquip(e.slot, it.eq);
+  if (old) S.items.push({ kind: 'equip', eq: old, x: it.x, y: it.y });
+  log(`${e.ch} ${e.name}を装備した。（${equipDesc(it.eq)}）`, 'good');
+}
+function offerEquip(it) {
+  const e = EQUIPS[it.eq];
+  if (!S.p.eq[e.slot]) { takeEquip(it); return; }
+  S.offerEquip = it;
+}
+function showEquipOffer() {
+  const it = S && S.offerEquip;
+  if (!it || S.over || busy) return;
+  if (!S.items.includes(it)) { S.offerEquip = null; return; }
+  const e = EQUIPS[it.eq], cur = S.p.eq[e.slot];
+  const body = `<p>${SLOT_NAME[e.slot]}を見つけた。</p>
+<p><b>新しい：${e.ch} ${e.name}</b><br>${equipDesc(it.eq)}</p>
+<p>いまの：${EQUIPS[cur].ch} ${EQUIPS[cur].name}<br>${equipDesc(cur)}</p>
+<p><small>持ち替えると、いまの装備はこの場所に置いていく。</small></p>`;
+  showOverlay('装備品', body, [
+    ['持ち替える', () => { S.offerEquip = null; takeEquip(it); save(); updateHud(); }, true],
+    ['置いていく', () => { S.offerEquip = null; save(); }],
+  ]);
+}
+
+function showClearChoice() {
+  if (!S || S.over) return;
+  if (busy) { setTimeout(showClearChoice, 400); return; }
+  showOverlay('踏破！', `<p>深淵の目を倒し、迷宮を踏破した！</p>
+<p>ここで<b>帰還</b>すれば冒険は成功として終わる。</p>
+<p>現れた階段から<b>深層へ進む</b>こともできる。敵は深く潜るほど強くなり続け、5階ごとに番人、10階ごとに深淵の目が待つ。倒れても「踏破」の記録と、到達した階に応じた灯りの欠片は残る。</p>
+<p><small>あとからメニューの「帰還する」でも終えられる。</small></p>`, [
+    ['深層へ進む', () => {}, true],
+    ['帰還する', returnHome],
+  ]);
+}
+function returnHome() {
+  if (!S || S.over) return;
+  S.over = true; S.returned = true;
+  log('迷宮から帰還した。', 'good');
+  afterTurn();
+  setTimeout(showEnd, 300);
 }
 
 function endTurn() {
@@ -426,7 +661,7 @@ function endTurn() {
   S.turns++;
   if (p.cd) for (const k in p.cd) if (p.cd[k] > 0) p.cd[k]--;
   if (p.oil > 0) {
-    if (!hasSkill('thrift') || S.turns % 2 === 0) p.oil--;
+    if (!(hasSkill('thrift') || eqStat('oilSave')) || S.turns % 2 === 0) p.oil--;
     if (p.oil === 20) log('灯りが弱くなってきた……', 'warn');
     if (p.oil === 0) log('灯りが消えた！ 闇が体を蝕む。', 'bad');
   } else if (S.turns % 4 === 0) {
@@ -435,32 +670,36 @@ function endTurn() {
   if (p.poison > 0) { p.poison--; hurtPlayer(1, '毒'); }
   if (S.over) return afterTurn();
 
-  if (tile(p.x, p.y) === STAIRS) {
-    if (p.oil === 0) unlock('dark');
+  if (tile(p.x, p.y) === STAIRS || S.fall) {
+    if (S.fall) log('落とし穴から下の階へ落ちた！', 'bad');
+    else if (p.oil === 0) unlock('dark');
     newFloor(S.depth + 1);
     return afterTurn();
   }
   computeFov();
-  if (S.depth < MAX_FLOOR && S.turns % 20 === 0) spawnWanderer();
+  if (!isBossFloor(S.depth) && S.turns % (S.rule === 'swarm' ? 10 : 20) === 0) spawnWanderer();
   enemiesAct();
   computeFov();
   afterTurn();
 }
 
 function afterTurn() {
-  if (!S.won && S.p.hp <= 0) { S.p.hp = 0; S.over = true; setTimeout(showEnd, 600); }
+  if (S.p.hp <= 0 && !S.endShown) { S.p.hp = 0; S.over = true; S.endShown = true; setTimeout(showEnd, 600); }
   if (S.over) finishRun();
   save();
   updateHud();
-  if (!S.over && S.picks > 0 && !busy) setTimeout(showSkillPick, 250);
+  if (!S.over && S.offerEquip && !busy) { busy = true; setTimeout(() => { busy = false; showEquipOffer(); }, 200); }
+  else if (!S.over && S.picks > 0 && !busy) setTimeout(showSkillPick, 250);
 }
 
 // 時間がたつと、見えない場所に敵が湧く
 function spawnWanderer() {
-  const kinds = Object.keys(MONSTERS).filter(k => !MONSTERS[k].boss && S.depth >= MONSTERS[k].min && S.depth <= MONSTERS[k].max);
+  const kinds = kindsFor(S.depth);
+  const sr = S.secret && !S.secret.opened ? S.secret.room : null;
   for (let t = 0; t < 40; t++) {
     const x = ri(1, W - 2), y = ri(1, H - 2);
     if (S.map[idx(x, y)] !== FLOOR || visible(x, y) || enemyAt(x, y)) continue;
+    if (sr && x >= sr.x && x < sr.x + sr.w && y >= sr.y && y < sr.y + sr.h) continue;
     if (Math.abs(x - S.p.x) + Math.abs(y - S.p.y) < 8) continue;
     S.enemies.push(makeMonster(pick(kinds), x, y, S.depth));
     return;
@@ -491,9 +730,8 @@ function useSkill(id) {
         if (e) { hit = e; break; }
         if (!walkable(nx, ny)) break;
         p.x = nx; p.y = ny; moved++;
-        const it = S.items.find(it => it.x === nx && it.y === ny);
-        if (it) pickUp(it);
-        if (tile(nx, ny) === STAIRS) break;
+        stepOn(nx, ny);
+        if (tile(nx, ny) === STAIRS || S.fall || S.offerEquip) break;
       }
       if (!moved && !hit) { log('その方向には突進できない。'); ok = false; break; }
       if (hit) { log('突進！'); playerHit(hit, 2, false); bump(p, dx, dy); }
@@ -565,6 +803,7 @@ function showSkillPick() {
   showOverlay(`レベル${S.p.lv}！`, body, offer.map(k => [`${SKILLS[k].ch} ${SKILLS[k].name}`, () => {
     learnSkill(k); S.picks--; S.pickOffer = null; save(); updateHud();
     if (S.picks > 0) setTimeout(showSkillPick, 150);
+    else if (S.offerEquip) setTimeout(showEquipOffer, 150);
   }, false]));
 }
 
@@ -583,7 +822,7 @@ function enemiesAct() {
     if (S.over) return;
     const m = MONSTERS[e.kind];
     const md = Math.abs(e.x - p.x) + Math.abs(e.y - p.y);
-    if (!e.awake && (visible(e.x, e.y) || md <= 2) && (rnd() < 0.75 || md <= r)) e.awake = true;
+    if (!e.awake && (S.rule === 'calm' ? md <= 1 : (visible(e.x, e.y) || md <= 2) && (rnd() < 0.75 || md <= r))) e.awake = true;
     if (!e.awake) { if (rnd() < 0.3) wander(e); continue; }
     if (e.stun > 0) { e.stun--; continue; }
     if (m.slow && S.turns % 2 === 0) continue;
@@ -594,7 +833,7 @@ function enemiesAct() {
         const spots = DIRS.map(([dx, dy]) => [e.x + dx, e.y + dy]).filter(([x, y]) => walkable(x, y) && !enemyAt(x, y) && !(x === p.x && y === p.y));
         if (spots.length) {
           const [sx, sy] = pick(spots);
-          const minion = makeMonster(pick(['bat', 'ghost', 'skel']), sx, sy, S.depth);
+          const minion = makeMonster(pick(S.depth > 10 ? ['ghost', 'skel', 'shade'] : ['bat', 'ghost', 'skel']), sx, sy, S.depth);
           minion.awake = true; S.enemies.push(minion);
           log(`${m.name}が闇から眷属を呼び出した！`, 'warn');
           continue;
@@ -625,12 +864,13 @@ function wander(e) {
 
 function enemyAttack(e) {
   const m = MONSTERS[e.kind], p = S.p;
-  if (rnd() < (cls().dodge || 0.1)) { log(`${m.name}の攻撃をかわした。`); popup(p.x, p.y, 'miss', '#aaa'); return; }
-  const d = dmgCalc(e.atk, p.def);
+  if (rnd() < (cls().dodge || 0.1) + eqStat('dodge')) { log(`${m.name}の攻撃をかわした。`); popup(p.x, p.y, 'miss', '#aaa'); return; }
+  const d = dmgCalc(e.atk, pDef());
   bump(e, Math.sign(p.x - e.x), Math.sign(p.y - e.y));
   log(`${m.name}の攻撃！ ${d}のダメージ。`, 'bad');
   hurtPlayer(d, m.name);
   if (m.poison && rnd() < 0.5) { p.poison = 4; log('毒を受けた！', 'bad'); }
+  if (m.drain && p.oil > 0) { const o = Math.min(p.oil, m.drain); p.oil -= o; log(`${m.name}に灯油を${o}吸われた！`, 'bad'); }
 }
 
 function usePotion() {
@@ -750,9 +990,23 @@ function frame(now) {
     }
   }
 
+  for (const t of S.traps || []) {
+    if (!t.found || !S.seen[idx(t.x, t.y)]) continue;
+    ctx.globalAlpha = visible(t.x, t.y) ? 0.9 : 0.45;
+    drawEmoji(TRAPS[t.kind].ch, (t.x + 0.5 - camX) * ts, (t.y + 0.5 - camY) * ts, ts * 0.5);
+    ctx.globalAlpha = 1;
+  }
+  if (S.secret && S.secret.found && !S.secret.opened) {
+    const [dx, dy] = S.secret.door, sx = (dx - camX) * ts, sy = (dy - camY) * ts;
+    ctx.strokeStyle = '#ffd36e'; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(sx + ts * 0.5, sy + ts * 0.1); ctx.lineTo(sx + ts * 0.4, sy + ts * 0.4); ctx.lineTo(sx + ts * 0.6, sy + ts * 0.6); ctx.lineTo(sx + ts * 0.45, sy + ts * 0.9);
+    ctx.stroke();
+  }
   for (const it of S.items) {
     if (!visible(it.x, it.y)) continue;
-    drawEmoji(ITEMS[it.kind].ch, (it.x + 0.5 - camX) * ts, (it.y + 0.5 - camY) * ts, ts * 0.62);
+    const ch = it.kind === 'equip' ? EQUIPS[it.eq].ch : ITEMS[it.kind].ch;
+    if (it.kind === 'equip') { ctx.fillStyle = 'rgba(140,200,255,0.25)'; ctx.beginPath(); ctx.arc((it.x + 0.5 - camX) * ts, (it.y + 0.5 - camY) * ts, ts * 0.42, 0, Math.PI * 2); ctx.fill(); }
+    drawEmoji(ch, (it.x + 0.5 - camX) * ts, (it.y + 0.5 - camY) * ts, ts * 0.62);
   }
   for (const e of S.enemies) {
     if (!visible(e.x, e.y)) continue;
@@ -760,7 +1014,7 @@ function frame(now) {
     const sx = (e.vx + e.bx + 0.5 - camX) * ts, sy = (e.vy + e.by + 0.5 - camY) * ts;
     const f = flashes.get(e);
     ctx.globalAlpha = f && now - f < 150 ? 0.4 : 1;
-    drawEmoji(m.ch, sx, sy, ts * (m.boss ? 0.95 : 0.74));
+    drawEmoji(m.ch, sx, sy, ts * (m.boss || m.mid ? 0.95 : 0.74));
     ctx.globalAlpha = 1;
     if (e.hp < e.maxHp) {
       ctx.fillStyle = '#000a'; ctx.fillRect(sx - ts * 0.4, sy - ts * 0.52, ts * 0.8, 4);
@@ -821,9 +1075,9 @@ const $ = id => document.getElementById(id);
 function updateHud() {
   if (!S) return;
   const p = S.p;
-  $('floor').textContent = `B${S.depth}F${S.mode === 'daily' ? ' 📅' : ''}`;
+  $('floor').textContent = `B${S.depth}F${S.rule ? ' ' + RULES[S.rule].ch : ''}${S.mode === 'daily' ? ' 📅' : ''}${S.won ? ' 🏆' : ''}`;
   $('lv').textContent = `${cls().ch}Lv${p.lv}`;
-  $('stats').textContent = `攻${p.atk} 防${p.def}${p.poison ? ' ☠毒' : ''}`;
+  $('stats').textContent = `攻${pAtk()} 防${pDef()}${p.poison ? ' ☠毒' : ''}`;
   $('hpFill').style.width = `${(p.hp / p.maxHp) * 100}%`;
   $('hpText').textContent = `${p.hp}/${p.maxHp}`;
   $('oilFill').style.width = `${(p.oil / p.maxOil) * 100}%`;
@@ -870,25 +1124,73 @@ function showOverlay(title, html, buttons) {
 }
 function hideOverlay() { $('overlay').classList.remove('show'); busy = false; }
 
-const HELP = `
-<p>ランタンの灯りを頼りに、地下${MAX_FLOOR}階の最深部に潜む「深淵の目」を倒そう。</p>
-<p>👆 <b>スワイプ</b>で移動（押したままで歩き続ける）<br>
-👆 <b>タップ</b>でその方向に1歩<br>
-敵に向かって進むと攻撃。階段に乗ると次の階へ。</p>
-<p>⭐ レベルが上がると3つの中から技をひとつ覚える。使う技は下のボタンで発動（使うと数ターン休み）。突進は最後に動いた方向へ。</p>
-<p>🪔 灯油は1歩ごとに減り、少なくなると見える範囲が狭まる。尽きると体力を削られる。レベルが上がると灯油が40補充され、照らせる範囲も広がる。</p>
-<div class="legend">
-<span>🧪 回復薬</span><span>💣 爆弾（周囲2マスの敵に大ダメージ）</span>
-<span>🪔 灯油 +60</span><span>📜 地図の巻物</span>
-<span>🗡️ 攻撃 +1</span><span>🛡️ 防御 +1</span>
-</div>`;
+
+function showRules(back) {
+  const sk = t => Object.values(SKILLS).filter(s => s.type === t).map(s => `<li>${s.ch} <b>${s.name}</b>${s.cd ? `（${s.cd}ターンごと）` : ''}：${s.desc}</li>`).join('');
+  const eqs = slot => Object.values(EQUIPS).filter(e => e.slot === slot).map(e => `<li>${e.ch} ${e.name}：${equipDesc(Object.keys(EQUIPS).find(k => EQUIPS[k] === e))}（B${e.min}F〜）</li>`).join('');
+  const body = `
+<h3>目的</h3>
+<p>ランタンの灯りを頼りに地下へ潜り、B${MAX_FLOOR}Fの「深淵の目」を倒すと<b>踏破</b>。踏破後は帰還して終えるか、さらに深層へ進むかを選べる。</p>
+<h3>操作</h3>
+<ul><li><b>スワイプ</b>：その方向へ移動。指を離さなければ歩き続ける（敵が見えたら止まる）</li>
+<li><b>タップ</b>：自分から見てタップした方向へ1歩</li>
+<li>敵のいる方向へ進むと<b>攻撃</b>。何をしても1ターン進み、そのあと敵が動く</li>
+<li>⏳待つ：その場で1ターン休む（2ターンに1回HP+1）</li>
+<li>☰メニュー：地図・装備・覚えた技の確認、帰還、あきらめる</li></ul>
+<h3>灯油と視界</h3>
+<ul><li>灯油は1ターンごとに1減る。残りが多いほど遠くまで見える（100超:5.5マス／51〜100:4.5／21〜50:3.5／1〜20:2.5）</li>
+<li>灯油が0になると視界は1.5マスになり、4ターンごとにHPが1減る</li>
+<li>レベルが上がるごとに照らせる範囲が+0.25マス（最大+1.5）。夜目・梟の瞳・灯火の槍・魔術師でさらに広がる</li>
+<li>一度通った場所とその周りは、灯りの外でも明るく残る</li></ul>
+<h3>戦闘</h3>
+<ul><li>ダメージ＝攻撃−相手の防御±1（最低1）</li>
+<li>敵の攻撃は10%でかわせる（盗賊25%、影の外套+15%）</li>
+<li>毒：毎ターン1ダメージ（回復薬・癒しの灯で治る）</li>
+<li>敵は灯りの中に入るか近づくと目を覚まし、追いかけてくる。20ターンごとに見えない場所で1体湧く</li></ul>
+<h3>レベルアップと技</h3>
+<p>経験値がたまるとレベルアップ：最大HP+6、HP+12回復、攻撃+1（3レベルごとに防御+1）、灯油+40（最大量も増える）。さらに<b>3つの中から技をひとつ覚える</b>。</p>
+<p><b>使う技</b>（画面下のボタン。使うと数ターン使えない）</p><ul>${sk('active')}</ul>
+<p><b>常に効く技</b></p><ul>${sk('passive')}</ul>
+<p>突進は最後に動いた方向へ進む。</p>
+<h3>アイテム</h3>
+<ul><li>🧪 回復薬：HPを12＋最大HPの30%回復、毒も治る</li>
+<li>💣 爆弾：自分の周囲2マス（5×5）の敵全員に10＋階数×2のダメージ。自分は無傷</li>
+<li>🪔 灯油：+60　📜 地図の巻物：その階の地図がわかる</li>
+<li>🗡️ 剣のかけら：攻撃+1　🛡️ 盾のかけら：防御+1</li></ul>
+<h3>装備品</h3>
+<p>武器・防具・装飾品を1つずつ装備できる（青く光るアイテム）。空きがあれば自動で装備し、すでに装備していれば持ち替えるか選べる。置いていった装備は床に残る。</p>
+<p><b>武器</b></p><ul>${eqs('weapon')}</ul><p><b>防具</b></p><ul>${eqs('armor')}</ul><p><b>装飾品</b></p><ul>${eqs('charm')}</ul>
+<h3>罠と隠し部屋</h3>
+<ul><li>罠は見えないが、灯りで<b>2.5マス以内</b>を照らすと見つかる。<b>見つけた罠は踏んでも作動しない</b></li>
+${Object.values(TRAPS).map(t => `<li>${t.ch} ${t.name}：${t.desc}</li>`).join('')}
+<li>壁の向こうに<b>隠し部屋</b>がある階もある。近くを照らすと壁に黄色い亀裂が見え、その壁に向かって進むと開く。中には装備品などがある</li></ul>
+<h3>特殊な階</h3>
+<p>B2F以降、ボスのいない階は35%で特殊な階になる（画面上の階数の横にマークが出る）。</p>
+<ul>${Object.values(RULES).map(r => `<li>${r.ch} ${r.name}：${r.desc}</li>`).join('')}</ul>
+<h3>中ボス・ボスと深層</h3>
+<ul><li>5階ごと（B5F・B15F…）に<b>番人</b>（🕷️灯喰らい：灯油を吸う／🦂大サソリ：毒）、10階ごとに<b>👁️深淵の目</b>（眷属を呼ぶ）がいる</li>
+<li>番人・ボスの階には階段がなく、倒すとその場所に階段が現れ、装備品を落とす</li>
+<li>B${MAX_FLOOR}Fの深淵の目を倒すと踏破。深層（B11F〜）では新しい敵が現れ、深いほど敵が強くなり続ける</li></ul>
+<h3>職業</h3>
+<ul>${Object.values(CLASSES).map(c => `<li>${c.ch} <b>${c.name}</b>（HP${c.hp} 攻${c.atk} 防${c.def} 灯${c.oil}）：${c.desc} 初期技は${SKILLS[START_SKILL[Object.keys(CLASSES).find(k => CLASSES[k] === c)]].name}</li>`).join('')}</ul>
+<h3>灯りの欠片と強化</h3>
+<ul><li>冒険が終わると「到達階×2＋撃破数（＋踏破で30）」の欠片がもらえる。実績1つにつき+10</li>
+<li>タイトルの「強化」で、初期の体力・灯油・攻撃・防御・回復薬を強化。すべての冒険に効く</li></ul>
+<h3>今日の迷宮</h3>
+<p>日付ごとに決まった迷宮。地形・敵・アイテム・罠・特殊な階の配置は、その日なら誰がどの職業で遊んでも同じ。何度でも挑戦でき、その日の最高記録が残る。</p>
+<h3>記録</h3>
+<p>評価は「踏破したか」→「到達した階」の順。図鑑には倒した敵・拾ったアイテム・装備品が記録される。</p>
+<h3>保存</h3>
+<p>1ターンごとに自動保存。アプリを閉じても「続きから」で再開できる。</p>`;
+  showOverlay('遊び方・ルール解説', body, [['もどる', back, true]]);
+}
 
 function bestHtml() {
   const b = getBest();
   if (!b) return '';
-  return `<p class="center">自己ベスト: ${b.won ? `🏆 踏破（${b.turns}ターン）` : `B${b.depth}F`} / Lv${b.lv}</p>`;
+  return `<p class="center">自己ベスト: ${recStr(b)} / Lv${b.lv}</p>`;
 }
-const recStr = r => r ? (r.won ? `🏆 踏破（${r.turns}ターン）` : `B${r.depth}F`) : '未挑戦';
+const recStr = r => r ? (r.won ? `🏆 踏破・B${r.depth}F到達` : `B${r.depth}F`) : '未挑戦';
 
 function showTitle() {
   const saved = loadSave();
@@ -898,7 +1200,7 @@ function showTitle() {
   btns.push([`📅 今日の迷宮（${recStr(META.daily[todayStr()])}）`, () => chooseClass('daily')]);
   btns.push([`✨ 強化（欠片 ${META.shards}）`, showUpgrades]);
   btns.push(['📖 図鑑・実績', showCollection]);
-  btns.push(['遊び方', () => showOverlay('遊び方', HELP, [['もどる', showTitle, true]])]);
+  btns.push(['📘 遊び方・ルール解説', () => showRules(showTitle)]);
   showOverlay('灯火の迷宮', `<p class="center">灯りが尽きる前に、迷宮の底へ。</p>${bestHtml()}`, btns);
 }
 
@@ -909,6 +1211,12 @@ function resume(saved) {
   if (!S.p.skills) S.p.skills = CLASSES[S.cls] ? [START_SKILL[S.cls]] : [];
   if (!S.p.cd) S.p.cd = {};
   if (!S.lastDir) S.lastDir = [0, 1];
+  if (!S.p.eq) S.p.eq = { weapon: null, armor: null, charm: null };
+  if (!S.traps) S.traps = [];
+  if (S.won && !S.returned && S.depth === MAX_FLOOR && !S.enemies.some(e => e.kind === 'boss') && !S.map.includes(STAIRS)) {
+    // 旧バージョンで踏破済みのセーブ: 階段を出しておく
+    const i = S.map.indexOf(FLOOR); if (i >= 0) S.map[i] = STAIRS;
+  }
   computeFov(); updateHud();
   if (S.picks > 0) setTimeout(showSkillPick, 300);
 }
@@ -952,6 +1260,7 @@ function showCollection() {
   const achs = ACHS.map(a => `<div>${META.ach[a.id] ? '🏅' : '⬜'} <b>${a.name}</b><br><small>${a.desc}</small></div>`).join('');
   const body = `<h3>敵の図鑑（${Object.keys(MONSTERS).filter(k => META.kills[k]).length}/${Object.keys(MONSTERS).length}）</h3><div class="legend">${mons}</div>
 <h3>アイテム（${Object.keys(ITEMS).filter(k => META.items[k]).length}/${Object.keys(ITEMS).length}）</h3><div class="legend">${items}</div>
+<h3>装備品（${Object.keys(EQUIPS).filter(k => (META.equips || {})[k]).length}/${Object.keys(EQUIPS).length}）</h3><div class="legend">${Object.entries(EQUIPS).map(([k, e]) => (META.equips || {})[k] ? `<span>${e.ch} ${e.name}</span>` : '<span>❓ ？？？</span>').join('')}</div>
 <h3>実績（${got}/${ACHS.length}）</h3><div class="achs">${achs}</div>
 <p class="center"><small>累計撃破 ${META.totalKills} / 冒険 ${META.runs}回 / 欠片累計 ${META.totalShards}</small></p>`;
   showOverlay('図鑑・実績', body, [['もどる', showTitle, true]]);
@@ -960,9 +1269,11 @@ function showCollection() {
 function showEnd() {
   const p = S.p;
   const mode = S.mode === 'daily' ? '📅 今日の迷宮 ' : '';
-  const head = S.won
-    ? `<p class="center">🏆 ${mode}迷宮を踏破した！</p>`
-    : `<p class="center">${mode}B${S.depth}Fで${S.killer || '力尽き'}に倒れた……</p>`;
+  const head = S.returned
+    ? `<p class="center">🏆 ${mode}迷宮を踏破し、B${S.depth}Fから帰還した！</p>`
+    : S.won
+      ? `<p class="center">🏆 ${mode}踏破したのち、B${S.depth}Fで${S.killer || '力尽き'}に倒れた。</p>`
+      : `<p class="center">${mode}B${S.depth}Fで${S.killer || '力尽き'}に倒れた……</p>`;
   const ach = (S.newAch || []).map(id => ACHS.find(a => a.id === id)).map(a => `<div>🏅 ${a.name}</div>`).join('');
   const html = head
     + `<p class="center">${cls().ch}${cls().name} / ${S.turns}ターン / Lv${p.lv} / 撃破${S.kills}</p>`
@@ -970,7 +1281,7 @@ function showEnd() {
     + (ach ? `<div class="center">${ach}</div>` : '')
     + (S.mode === 'daily' ? `<p class="center">今日の記録: ${recStr(META.daily[S.date])}</p>` : bestHtml());
   const again = CLASSES[S.cls] ? S.cls : 'warrior', mode2 = S.mode === 'daily' && S.date === todayStr() ? 'daily' : 'normal';
-  showOverlay(S.won ? '踏破！' : 'ゲームオーバー', html, [
+  showOverlay(S.won ? '冒険の終わり' : 'ゲームオーバー', html, [
     ['同じ職業でもう一度', () => { newGame(again, mode2); updateHud(); }, true],
     [`✨ 強化（欠片 ${META.shards}）`, showUpgrades],
     ['タイトルへ', showTitle],
@@ -980,7 +1291,11 @@ function showEnd() {
 $('menuBtn').addEventListener('click', () => {
   if (!S || S.over) return;
   const learned = (S.p.skills || []).map(k => `<p><b>${SKILLS[k].ch} ${SKILLS[k].name}</b>（${SKILLS[k].type === 'active' ? '使う技' : '常に効く'}）<br>${SKILLS[k].desc}</p>`).join('');
-  showOverlay('メニュー', (learned ? `<h3>覚えた技</h3>${learned}` : '') + HELP, [['続ける', () => {}, true], ['🗺️ 地図を見る', showMap], ['あきらめてタイトルへ', () => { S.over = true; save(); S = null; showTitle(); }]]);
+  const eqHtml = ['weapon', 'armor', 'charm'].map(sl => { const id = S.p.eq[sl]; return `<p><b>${SLOT_NAME[sl]}</b>：${id ? `${EQUIPS[id].ch} ${EQUIPS[id].name}（${equipDesc(id)}）` : 'なし'}</p>`; }).join('');
+  const rule = S.rule ? `<p>${RULES[S.rule].ch} <b>${RULES[S.rule].name}</b>：${RULES[S.rule].desc}</p>` : '';
+  const btns = [['続ける', () => {}, true], ['🗺️ 地図を見る', showMap], ['📘 ルール解説', () => showRules(() => {})]];
+  if (S.won) btns.push(['🏆 帰還して冒険を終える', returnHome]);
+  showOverlay('メニュー', `<p class="center">B${S.depth}F / ${cls().ch}${cls().name} Lv${S.p.lv}</p>${rule}<h3>装備</h3>${eqHtml}` + (learned ? `<h3>覚えた技</h3>${learned}` : ''), btns.concat([['あきらめてタイトルへ', () => { S.over = true; save(); S = null; showTitle(); }]]));
 });
 // 探索済みの地図（メニューから）
 function showMap() {
