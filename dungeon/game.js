@@ -1269,7 +1269,7 @@ function endTurn(waited = false) {
     if (!(hasSkill('thrift') || eqStat('oilSave')) || S.turns % 2 === 0) p.oil--;
     if (p.oil === 20) log('灯りが弱くなってきた……', 'warn');
     if (p.oil === 0) log('灯りが消えた！ 闇が体を蝕む。', 'bad');
-  } else if (S.turns % 4 === 0) {
+  } else if (S.turns % DARK_EVERY === 0) {
     hurtPlayer(1, '闇');
   }
   if (p.poison > 0 && cls().noPoison) { p.poison = 0; log('祈りの力で毒が消えた。', 'good'); }
@@ -1302,6 +1302,8 @@ function afterTurn() {
   else if (!S.over && S.picks > 0 && !busy) setTimeout(showSkillPick, 250);
 }
 
+// 灯油0の闇のダメージの間隔（灯油0では待っても回復しないので、急いで灯油か階段を探すことになる）
+const DARK_EVERY = 2;
 // 時間がたつと、見えない場所に敵が湧く
 function spawnWanderer() {
   const kinds = kindsFor(S.depth);
@@ -1776,7 +1778,7 @@ function useBomb() {
 
 function waitTurn() {
   if (!S || S.over || busy) return;
-  if (S.p.hp < S.p.maxHp && S.turns % 2 === 0) S.p.hp++;
+  if (S.p.hp < S.p.maxHp && S.p.oil > 0 && S.turns % 2 === 0) S.p.hp++;
   endTurn(true);
 }
 
@@ -2057,12 +2059,12 @@ function showRules(back) {
 <ul><li><b>スワイプ</b>：その方向へ移動。指を離さなければ歩き続ける（敵が見えたら止まる）</li>
 <li><b>タップ</b>：自分から見てタップした方向へ1歩</li>
 <li>敵のいる方向へ進むと<b>攻撃</b>。何をしても1ターン進み、そのあと敵が動く</li>
-<li>⏳待つ：その場で1ターン休む（2ターンに1回HP+1）。周りの罠も調べる（見つけやすくなる）</li>
+<li>⏳待つ：その場で1ターン休む（2ターンに1回HP+1。<b>灯油が0のときは回復しない</b>）。周りの罠も調べる（見つけやすくなる）</li>
 <li>🎒持ち物袋：拾った薬や巻物を選んで使う</li>
 <li>☰メニュー：地図・装備・覚えた技の確認、帰還、あきらめる</li></ul>
 <h3>灯油と視界</h3>
 <ul><li>灯油は1ターンごとに1減る。残りが多いほど遠くまで見える（100超:5.5マス／51〜100:4.5／21〜50:3.5／1〜20:2.5）</li>
-<li>灯油が0になると視界は1.5マスになり、4ターンごとにHPが1減る</li>
+<li>灯油が0になると視界は1.5マスになり、<b>${DARK_EVERY}ターンごとにHPが1減る</b>。待っても回復しないので、急いで灯油か階段を探す</li>
 <li>レベルが上がるごとに照らせる範囲が+0.25マス（最大+1.5）。夜目・梟の瞳・灯火の槍・魔術師でさらに広がる</li>
 <li>一度通った場所とその周りは、灯りの外でも明るく残る</li></ul>
 <h3>戦闘</h3>
