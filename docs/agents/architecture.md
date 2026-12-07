@@ -116,6 +116,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 | `killer` | string | 倒された相手の名前 |
 | `newAch` | string[] | この冒険で達成した実績 |
 | `earned` | number | この冒険でもらった欠片 |
+| `upg` | object | 冒険中に効く永続強化の段階 `{ xp, shard, lantern }`（`newGame()` 時点。古いセーブにはない＝0） |
 | `rng` | number | 保存時の `rngState`（再開後も同じ乱数列を続ける） |
 
 プレイヤー `S.p`:
@@ -129,6 +130,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 | `poison, para, conf, sleep` | 状態異常の残りターン |
 | `guard` | 構えの残りターン |
 | `revived` | 復活の加護を使ったか |
+| `ward` | 守りの護符の残り回数（古いセーブにはない＝0） |
 | `potions, bombs, stars, oils, keys, gold` | 回復薬・爆弾・投げ星・持ち物の灯油・鍵・金貨 |
 | `bag` | 持ち物袋 `{ kind: 'mpotion' \| 'mscroll', t }[]`（最大 `BAG_MAX = 8`） |
 | `skills` / `cd` | 覚えた技のキー / 使う技の残り待ち時間 |
@@ -147,7 +149,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 | --- | --- |
 | `settings` | `{ sound, vibe }`（効果音・振動のオン/オフ） |
 | `shards` / `totalShards` | 灯りの欠片（所持 / 累計） |
-| `upg` | 永続強化のレベル `{ hp, oil, atk, def, potion }` |
+| `upg` | 永続強化のレベル `{ hp, oil, atk, def, potion, bomb, star, gold, xp, shard, lantern, ward }`（キーは `UPGRADES`） |
 | `kills` / `totalKills` | 敵ごとの撃破数（図鑑）/ 合計 |
 | `items` / `equips` | 拾ったアイテム・装備の数（図鑑） |
 | `ach` | 達成した実績 `{ id: 'YYYY-MM-DD' }` |

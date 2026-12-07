@@ -49,6 +49,7 @@ html, body {
 #ovBody .center { text-align: center; }
 #ovBody .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; font-size: 13px; }
 #ovButtons { display: flex; flex-direction: column; gap: 10px; }
+#ovButtons button { white-space: pre-line; } /* 強化などの2行のボタン */
 .panel button.primary { background: #6b4a1c; border-color: #b07a2e; }
 .panel { max-height: calc(100% - 10px); overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
 #overlay { touch-action: pan-y; }
