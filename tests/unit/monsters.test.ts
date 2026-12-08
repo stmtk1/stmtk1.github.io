@@ -71,6 +71,19 @@ test("深淵の目は5ターンごとに眷属を呼ぶ", () => {
   assert.ok(g.run("['bat', 'ghost', 'skel'].includes(S.enemies[1].kind)"));
 });
 
+test("深淵の目はプレイヤーのいるマスには眷属を呼ばない", () => {
+  const g = start();
+  putEnemy(g, "boss", 0, 1, { cool: 4 });
+  // 深淵の目のまわりを壁にし、空きはプレイヤーのマスとその反対側の 1 マスだけにする
+  g.run("for (const [dx, dy] of DIRS) S.map[idx(S.p.x + dx, S.p.y + 1 + dy)] = WALL");
+  const [px, py] = g.run("[S.p.x, S.p.y]");
+  floorAt(g, 0, 0);
+  floorAt(g, 0, 2);
+  g.run("enemiesAct()");
+  assert.equal(g.run("S.enemies.length"), 2);
+  assert.deepEqual(g.run("[S.enemies[1].x, S.enemies[1].y]"), [px, py + 2]);
+});
+
 test("眠っている敵は動かず、気づくと追ってくる", () => {
   const g = start();
   putEnemy(g, "rat", 2, 0, { awake: false });

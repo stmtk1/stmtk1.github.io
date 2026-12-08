@@ -120,19 +120,20 @@ function plusDesc(slot, n) {
   return slot === 'weapon' ? `攻撃${plusStr(n)}` : slot === 'armor' ? `防御${plusStr(n)}` : `最大HP${plusStr(n * PLUS_HP)}`;
 }
 // 合成: 見つけた装備の特殊な力（印）を、いまの装備に受け継がせる
-const SEAL_KEYS = ['light', 'dodge', 'oilSave', 'vamp', 'crit', 'ranged'];
-const SEAL_MAX = 3, SYNTH_PLUS_MAX = 5;
+// 強すぎたので 2026-12 に弱めた: 印は2つまで・効果は元の装備の半分・矢と灯油節約は印にならない・同名の+1は+3まで
+const SEAL_KEYS = ['light', 'dodge', 'vamp', 'crit'];
+const SEAL_MAX = 2, SYNTH_PLUS_MAX = 3, SEAL_POWER = 0.5;
 const hasSeal = id => SEAL_KEYS.some(k => EQUIPS[id][k]);
 function sealDesc(id) {
-  const e = EQUIPS[id], t = [];
-  if (e.light) t.push(`灯り+${e.light}マス`);
-  if (e.dodge) t.push(`回避+${Math.round(e.dodge * 100)}%`);
-  if (e.oilSave) t.push('灯油の減り半分');
-  if (e.vamp) t.push(`倒すとHP+${e.vamp}`);
-  if (e.crit) t.push(`会心+${Math.round(e.crit * 100)}%`);
-  if (e.ranged) t.push('🎯で何度でも矢を射る');
+  const e = EQUIPS[id], t = [], h = SEAL_POWER;
+  if (e.light) t.push(`灯り+${e.light * h}マス`);
+  if (e.dodge) t.push(`回避+${Math.round(e.dodge * h * 100)}%`);
+  if (e.vamp) t.push(`倒すとHP+${e.vamp * h}`);
+  if (e.crit) t.push(`会心+${Math.round(e.crit * h * 100)}%`);
   return t.join('・');
 }
+// 古いセーブの印: 今は印にならない力（矢・灯油節約）を外し、上限までにする
+const fixSeals = seals => (seals || []).filter(id => EQUIPS[id] && hasSeal(id)).slice(0, SEAL_MAX);
 // it: { eq, plus, cursed, known, seals }
 function eqLabel(it) {
   const e = EQUIPS[it.eq], seals = it.seals || [];
@@ -268,7 +269,7 @@ ACHS.push(
 );
 ACHS.push(
   { id: 'synth',      name: '合成の手ほどき', desc: '装備を合成する' },
-  { id: 'seal3',      name: '三つの印',       desc: '印を3つ持つ装備を作る' },
+  { id: 'seal3',      name: '二つの印',       desc: '印を2つ持つ装備を作る' },
   { id: 'hard_clear', name: '試練の踏破者',   desc: 'むずかしい以上で踏破する' },
   { id: 'chal_clear', name: '縛りの達人',     desc: '縛りをつけて踏破する' },
 );
@@ -815,7 +816,7 @@ function eqStat(k) {
     if (!eq[sl]) continue;
     if (EQUIPS[eq[sl]][k]) v += EQUIPS[eq[sl]][k];
     // 合成で受け継いだ印（特殊な力だけ）
-    if (SEAL_KEYS.includes(k)) for (const id of eqMod(sl).seals || []) v += EQUIPS[id][k] || 0;
+    if (SEAL_KEYS.includes(k)) for (const id of eqMod(sl).seals || []) v += (EQUIPS[id][k] || 0) * SEAL_POWER;
   }
   return v;
 }
@@ -1188,7 +1189,8 @@ function offerEquip(it) {
 // 見つけた装備 it を、同じ種類のいまの装備に合成する（見つけた装備はなくなる）
 function synthResult(cur, it) {
   const seals = (cur.seals || []).slice();
-  for (const id of [it.eq, ...(it.seals || [])]) if (id !== cur.eq && hasSeal(id) && !seals.includes(id) && seals.length < SEAL_MAX) seals.push(id);
+  // 受け継ぐのは見つけた装備そのものの力だけ（見つけた装備についていた印は消える）
+  if (it.eq !== cur.eq && hasSeal(it.eq) && !seals.includes(it.eq) && seals.length < SEAL_MAX) seals.push(it.eq);
   // 同じ名前どうしなら+1。呪われた装備を混ぜると呪いとマイナスの強化値を受け継ぐ
   let plus = cur.plus + (it.eq === cur.eq ? 1 : 0) + Math.min(0, it.plus || 0);
   plus = Math.max(-3, Math.min(Math.max(SYNTH_PLUS_MAX, cur.plus), plus));
@@ -2118,8 +2120,9 @@ function showRules(back) {
 <li>商人が売る装備は強化値0で、呪われていない</li></ul>
 <h3>装備の合成</h3>
 <ul><li>装備中のものと同じ種類（武器・防具・装飾品）の装備を見つけたら、「持ち替える」「置いていく」のほかに<b>🔗 合成する</b>を選べる。見つけた装備はなくなり、いまの装備に力を受け継がせる</li>
-<li>見つけた装備が特殊な力（${SEAL_KEYS.map(k => ({ light: '灯り', dodge: '回避', oilSave: '灯油の節約', vamp: '吸収', crit: '会心', ranged: '矢を射る' })[k]).join('・')}）を持っていれば、それが<b>印</b>としていまの装備につく（例：鋼の剣［🏹］は矢も射てる）。印は1つの装備に最大${SEAL_MAX}つ、同じ印は重ならない。見つけた装備の印もまとめて受け継ぐ</li>
-<li>攻撃・防御・最大HPなどの基本の数値は受け継がない。<b>同じ名前</b>の装備どうしを合成すると強化値+1（合成でだけ最大+${SYNTH_PLUS_MAX}まで上がる）</li>
+<li>見つけた装備が特殊な力（${SEAL_KEYS.map(k => ({ light: '灯り', dodge: '回避', vamp: '吸収', crit: '会心' })[k]).join('・')}）を持っていれば、それが<b>印</b>としていまの装備につく。<b>印の効果は元の装備の半分</b>（例：鋼の剣［🧿］は灯り+0.5マス）。矢を射る力・灯油の節約は印にならない</li>
+<li>印は1つの装備に<b>最大${SEAL_MAX}つ</b>、同じ印は重ならない。見つけた装備に印がついていても、その印は受け継がない（見つけた装備そのものの力だけ）</li>
+<li>攻撃・防御・最大HPなどの基本の数値は受け継がない。<b>同じ名前</b>の装備どうしを合成すると強化値+1（最大+${SYNTH_PLUS_MAX}。強化の巻物・鍛冶と同じ上限）</li>
 <li>見つけた装備の強化値は合成するまでわからない。<b>呪われていたら</b>、呪いとマイナスの強化値もいまの装備に移る（強化値は最低-3）</li>
 <li>合成した装備を外して置いても、印と強化値はそのまま残る</li></ul>
 <h3>金貨と商人</h3>
@@ -2221,6 +2224,8 @@ function resume(saved) {
   if (!S.p.bag) S.p.bag = [];
   if (!S.ids) S.ids = initIds();
   if (!S.diff) S.diff = 'normal';
+  for (const sl in S.p.eqm) if (S.p.eqm[sl] && S.p.eqm[sl].seals) S.p.eqm[sl].seals = fixSeals(S.p.eqm[sl].seals);
+  for (const it of S.items) if (it.seals) it.seals = fixSeals(it.seals);
   if (!S.chal) S.chal = {};
   if (S.won && !S.returned && S.depth === MAX_FLOOR && !S.enemies.some(e => e.kind === 'boss') && !S.map.includes(STAIRS)) {
     // 旧バージョンで踏破済みのセーブ: 階段を出しておく
