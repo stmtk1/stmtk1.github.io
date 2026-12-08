@@ -1,27 +1,25 @@
 import { expect, test } from "@playwright/test";
 import { clearAround, collectErrors, expectNoHorizontalOverflow, game, openTitle, openTitleMore, overlayButton, startAdventure, swipe } from "./support.ts";
 
-test("同じ種類の装備を見つけて合成すると、印を受け継いで弓の力が使える", async ({ page }) => {
+test("同じ種類の装備を見つけて合成すると、印を受け継いで半分の力が付く", async ({ page }) => {
   const errors = collectErrors(page);
   await startAdventure(page);
   await clearAround(page);
   await game(page, `(() => {
     setEquip('weapon', 'sword2');
-    S.items = [{ kind: 'equip', eq: 'bow', plus: 0, cursed: false, known: false, x: S.p.x + 1, y: S.p.y }];
+    S.items = [{ kind: 'equip', eq: 'spear', plus: 0, cursed: false, known: false, x: S.p.x + 1, y: S.p.y }];
     updateHud();
   })()`);
-  await expect(page.locator("#fireBtn")).toBeDisabled();
   await swipe(page, 80, 0);
   await expect(page.locator("#ovTitle")).toHaveText("装備品");
-  await expect(page.locator("#ovBody")).toContainText("印🏹");
+  await expect(page.locator("#ovBody")).toContainText("印🔱（灯り+0.5マス）");
   await overlayButton(page, "🔗 合成する").tap();
   await expect(page.locator("#overlay")).not.toHaveClass(/show/);
-  expect(await game(page, "[S.p.eq.weapon, S.p.eqm.weapon.seals]")).toEqual(["sword2", ["bow"]]);
-  await expect(page.locator("#fireBtn")).toContainText("🏹");
-  await expect(page.locator("#fireBtn")).toBeEnabled();
+  expect(await game(page, "[S.p.eq.weapon, S.p.eqm.weapon.seals]")).toEqual(["sword2", ["spear"]]);
+  expect(await game(page, "eqStat('light')")).toBe(0.5);
   // メニューの装備欄に印が出る
   await page.locator("#menuBtn").tap();
-  await expect(page.locator("#ovBody")).toContainText("鋼の剣［🏹］");
+  await expect(page.locator("#ovBody")).toContainText("鋼の剣［🔱］");
   expect(errors).toEqual([]);
 });
 
