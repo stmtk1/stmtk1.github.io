@@ -184,6 +184,7 @@ B2F 以降、番人・ボスのいない階は 35% で次のどれか（HUD の�
   - 欠片 = 基本 ×(1+0.1×欠片集め) × `shardMul(diff, chal)`（= 難易度の倍率 ×(1+縛りの合計)）、切り捨て。
   - 実績 `hard_clear`（むずかしい以上で踏破）・`chal_clear`（縛りありで踏破）。
 - **統計**（`recordStats`・`showStats`・`defaultStats`）: `finishRun()` が `META.stats` に記録（回数・踏破・最深・通算ターン・撃破・最高Lv、職業ごと `byClass`（上位ジョブは元の職業、職業なしは `other`）・難易度ごと `byDiff`・倒された相手 `killers`（帰還は数えない））。タイトルの折りたたみ内と図鑑から開く。
+- **機能ごとの踏破率**（`USES`・`track`・`runUsage`・`useCompare`・`useEntries`・`usageHtml`・`showUsageData`、定数 `USE_MIN = 3`）: 各機能を使うと `track(キー)` が `S.used` に数える（成功したときだけ。装備は空いた枠に付けたときは数えず持ち替えだけ、置き物は使い終えたとき）。`recordStats` が `runUsage()`（`S.used` ＋覚えている技を `learn:技` として 1）を `META.stats.use[キー] = { runs, wins, n }` に足し、`useRuns`・`useWins` も数える（この機能より前の冒険は入らない）。統計画面で、使った冒険と使わなかった冒険の踏破率の差を出し、両方 `USE_MIN` 回以上ある機能から「使うと勝てる/負ける機能」上位 3 つ、一度も使っていない機能、表（主な機能・技ごと・謎の薬と巻物ごと・商人の品ごと）を出す。「📋 機能の記録をコピー」で JSON を表示しクリップボードへ（外部には送らない）。バランス計測も同じ `runUsage()` でボットの表を出す。
 - **図鑑・実績**（`showCollection`・`ACHS`・`unlock`）: 敵・アイテム・装備品の記録と実績一覧。実績を足すときは `ACHS` に足し、`unlock('id')` を呼ぶ（テスト「unlock で呼ばれている実績がすべて定義されている」が検査する）。
 - **自己ベスト**・**今日の迷宮の記録**: `architecture.md` 参照。
 - **設定**（`showSettings`）: 効果音・振動のオン/オフ（`META.settings`）。振動は対応端末だけ（iPhone のブラウザは非対応）。

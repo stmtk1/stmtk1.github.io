@@ -83,3 +83,6 @@ html, body {
 table.stats { width: 100%; border-collapse: collapse; font-size: 13px; margin: 4px 0 8px; }
 table.stats td, table.stats th { padding: 4px 6px; border-bottom: 1px solid #2b2433; text-align: left; }
 table.stats th { color: #b0a58f; font-weight: normal; }
+table.stats.use { font-size: 12px; }
+table.stats.use td:not(:first-child), table.stats.use th:not(:first-child) { white-space: nowrap; text-align: right; padding: 4px 3px; }
+textarea.dump { width: 100%; box-sizing: border-box; font-size: 11px; background: #0e0b12; color: #ddd; border: 1px solid #3a3040; border-radius: 6px; }

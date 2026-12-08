@@ -22,6 +22,8 @@ export type RunResult = {
   promoted: boolean;
   /** 同じ階にいた敵の数の最大 */
   maxEnemies: number;
+  /** この冒険で使った機能と回数（ゲームの runUsage()。キーは USES・skill:技・learn:技・bag:種類:正体・buy:品） */
+  used: Record<string, number>;
 };
 
 export type Config = { cls: string; diff: string; chal: string };
@@ -122,7 +124,7 @@ globalThis.__bot = function (maxSteps) {
     if (goal < 0 || !stepToward(goal % W, (goal / W) | 0)) waitTurn();
   }
   const cause = S.won ? '踏破' : S.over ? (S.killer || '不明') : '時間切れ';
-  return { maxEnemies, won: !!S.won, depth: S.depth, turns: S.turns, lv: S.p.lv, kills: S.kills, cause, oilOut, darkTurns, usedPotion: !!S.usedPotion, promoted };
+  return { maxEnemies, won: !!S.won, depth: S.depth, turns: S.turns, lv: S.p.lv, kills: S.kills, cause, oilOut, darkTurns, usedPotion: !!S.usedPotion, promoted, used: runUsage() };
 };
 `;
 
@@ -218,4 +220,31 @@ export function formatTable(title: string, sums: Summary[]): string {
     "",
   ];
   return lines.join("\n");
+}
+
+/** 機能の表示名（ゲームの USES） */
+export function useLabels(): Array<[string, string]> {
+  return loadGame().run("USES");
+}
+
+/** 機能ごとに、使った冒険と使わなかった冒険の踏破率を比べる表（差が大きい順） */
+export function formatUsage(title: string, rs: RunResult[], labels: Array<[string, string]>): string {
+  const rate = (xs: RunResult[]) => (xs.length ? xs.filter((r) => r.won).length / xs.length : null);
+  const show = (x: number | null) => (x === null ? "-" : pct(x));
+  const rows = labels.map(([k, label]) => {
+    const used = rs.filter((r) => r.used[k]), not = rs.filter((r) => !r.used[k]);
+    const a = rate(used), b = rate(not);
+    const diff = a === null || b === null ? null : Math.round((a - b) * 100);
+    return { label, used: used.length, avg: mean(used.map((r) => r.used[k])), a, b, diff };
+  }).sort((x, y) => (y.diff ?? -1e9) - (x.diff ?? -1e9));
+  return [
+    `### ${title}`,
+    "",
+    "ボットは決まったルールで機能を使うので、人の遊び方とは違う。差は「使ったから勝てた」とは限らない（長く生きた冒険ほど多くの機能を使う）。",
+    "",
+    "| 機能 | 使った冒険 | 1回の冒険での平均回数 | 踏破率（使った） | 踏破率（使わなかった） | 差 |",
+    "| --- | ---: | ---: | ---: | ---: | ---: |",
+    ...rows.map((r) => `| ${r.label} | ${pct(r.used / (rs.length || 1))} | ${r.avg.toFixed(1)} | ${show(r.a)} | ${show(r.b)} | ${r.diff === null ? "-" : r.diff > 0 ? `+${r.diff}` : r.diff} |`),
+    "",
+  ].join("\n");
 }
