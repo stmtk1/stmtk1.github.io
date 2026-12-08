@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import { Worker } from "node:worker_threads";
-import { formatTable, summarize, type Config, type Options, type RunResult } from "./balance-lib.ts";
+import { formatTable, formatUsage, summarize, useLabels, type Config, type Options, type RunResult } from "./balance-lib.ts";
 
 const args = process.argv.slice(2);
 const arg = (name: string, def: string) => {
@@ -71,6 +71,7 @@ const sections: string[] = [
   "",
 ];
 if (only === "all" || only === "class") sections.push(formatTable("職業別（ふつう・縛りなし）", CLASSES.map(([cls, name]) => summarize(name, get({ cls, diff: "normal", chal: "" })))));
+if (only === "all" || only === "class") sections.push(formatUsage(`機能ごとの踏破率（ボット・ふつう・縛りなし、5 職業ぶん ${opts.runs * 5} 回）`, allClasses("normal", ""), useLabels()));
 if (only === "all" || only === "diff") sections.push(formatTable("難易度別（全職業・縛りなし）", DIFFS.map(([d, name]) => summarize(name, allClasses(d, "")))));
 if (only === "all" || only === "chal") sections.push(formatTable("縛り別（全職業・ふつう）", CHALS.map(([c, name]) => summarize(name, allClasses("normal", c)))));
 sections.push(`_計測時間 ${((Date.now() - started) / 1000).toFixed(1)} 秒（ワーカー ${jobs}）_`);

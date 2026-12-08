@@ -66,6 +66,40 @@ test("統計画面に冒険の結果が職業ごとに出る", async ({ page }) 
   await expectNoHorizontalOverflow(page);
 });
 
+test("使った機能が記録され、統計画面で使った冒険と使わなかった冒険の踏破率を比べ、記録をコピーできる", async ({ page }, testInfo) => {
+  const errors = collectErrors(page);
+  await startAdventure(page);
+  await clearAround(page);
+  await page.locator("#waitBtn").tap();
+  await game(page, "S.p.hp = S.p.maxHp - 5; S.p.potions = 1; updateHud()");
+  await page.locator("#potionBtn").tap();
+  expect(await game(page, "[S.used.wait, S.used.potion]")).toEqual([1, 1]);
+  await game(page, "hurtPlayer(999, 'スライム'); afterTurn()");
+  await expect(page.locator("#ovTitle")).toHaveText("ゲームオーバー");
+  await overlayButton(page, "タイトルへ").tap();
+  await openTitleMore(page);
+  await overlayButton(page, "📊 統計").tap();
+  const body = page.locator("#ovBody");
+  const sec = body.locator("details", { has: page.locator("summary", { hasText: "使うと勝てる機能・負ける機能を見る" }) }).first();
+  await expect(sec.locator("table").first()).toBeHidden();
+  await sec.locator("summary").first().tap();
+  await expect(sec.locator("tr", { hasText: "⏳ その場で待つ" })).toContainText("0%/-");
+  await expect(sec).toContainText("まだ分からない");
+  await expect(sec).toContainText("🔗 合成");
+  await sec.locator("summary", { hasText: "技ごと" }).tap();
+  await expect(sec.locator("tr", { hasText: "薙ぎ払い" }).first()).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await page.screenshot({ path: `test-results/screenshots/${testInfo.project.name}/stats-usage.png`, fullPage: true });
+  await overlayButton(page, "📋 機能の記録をコピー").tap();
+  await expect(page.locator("#ovTitle")).toHaveText("機能の記録");
+  const data = JSON.parse(await page.locator("#useData").inputValue());
+  expect(data.use.wait).toEqual({ runs: 1, wins: 0, n: 1 });
+  await expectNoHorizontalOverflow(page);
+  await overlayButton(page, "統計にもどる").tap();
+  await expect(page.locator("#ovTitle")).toHaveText("統計");
+  expect(errors).toEqual([]);
+});
+
 test("ゲーム中のメニューは技の一覧と中断ボタンが折りたたまれていて、開ける", async ({ page }) => {
   await startAdventure(page);
   await page.locator("#menuBtn").tap();

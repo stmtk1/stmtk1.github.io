@@ -362,7 +362,25 @@ function vibe(pattern) {
 
 function defaultMeta() { return { settings: { sound: true, vibe: true }, shards: 0, totalShards: 0, upg: {}, kills: {}, items: {}, ach: {}, daily: {}, totalKills: 0, runs: 0, diff: 'normal', chal: {}, stats: defaultStats() }; }
 // 統計（冒険を終えるたびに finishRun で記録。この版より前の冒険は入らない）
-function defaultStats() { return { runs: 0, wins: 0, deepest: 0, turns: 0, kills: 0, maxLv: 0, byClass: {}, byDiff: {}, killers: {} }; }
+function defaultStats() { return { runs: 0, wins: 0, deepest: 0, turns: 0, kills: 0, maxLv: 0, byClass: {}, byDiff: {}, killers: {}, useRuns: 0, useWins: 0, use: {} }; }
+// 機能の使用記録（端末の中だけに保存し、外には送らない）。冒険中は S.used に回数を数え、終えたら META.stats.use に
+// 「使った冒険の数・そのうち踏破した数・合計回数」を足す。使った冒険と使わなかった冒険の踏破率を比べられる
+const USES = [
+  ['attack', '⚔️ 近接攻撃'], ['fire', '🏹 遠隔攻撃（弓・投げ星）'], ['skill', '✨ 技を使う'], ['wait', '⏳ その場で待つ'], ['map', '🗺️ 地図を見る'],
+  ['potion', '🧪 回復薬'], ['oil', '🪔 予備の灯油'], ['bomb', '💣 爆弾'], ['bag', '🎒 謎の薬・巻物'],
+  ['equip', '🛡️ 装備の持ち替え'], ['synth', '🔗 合成'],
+  ['shop', '🧙 商人で買う'], ['identify', '🔍 商人の鑑定'], ['uncurse', '🕯️ 商人の解呪'], ['smith', '⚒️ 商人の鍛冶'],
+  ['chest', '🧰 宝箱'], ['altar', '⛩️ 呪いの祭壇'], ['spring', '⛲ 灯りの泉'], ['shrine', '🎲 賭けの祠'], ['cage', '🐕 仲間（檻の獣）'], ['secret', '🧱 隠し部屋'],
+  ['promote', '⭐ 転職'],
+];
+const BUY_KINDS = ['potion', 'oil', 'bomb', 'star', 'key', 'mscroll', 'equip'];
+function track(k) { S.used[k] = (S.used[k] || 0) + 1; }
+// この冒険で使った機能（覚えた技は learn:技 として1回と数える）
+function runUsage() {
+  const u = { ...S.used };
+  for (const k of S.p.skills) u['learn:' + k] = 1;
+  return u;
+}
 function loadMeta() {
   try { const m = JSON.parse(localStorage.getItem(META_KEY)); if (m) return Object.assign(defaultMeta(), m); } catch (e) {}
   return defaultMeta();
@@ -673,7 +691,7 @@ function newGame(clsKey = 'warrior', mode = 'normal') {
     upg: { xp: lv('xp'), shard: lv('shard'), lantern: lv('lantern') },
     diff, chal: ch,
     cls: clsKey, mode, date: daily ? todayStr() : null, picks: 0,
-    depth: 1, turns: 0, kills: 0, logs: [], over: false, won: false, usedPotion: false,
+    depth: 1, turns: 0, kills: 0, logs: [], over: false, won: false, usedPotion: false, used: {},
   };
   S.p.skills = [START_SKILL[clsKey]]; S.p.cd = {}; S.lastDir = [0, 1];
   S.p.eq = { weapon: null, armor: null, charm: null };
@@ -731,6 +749,11 @@ function recordStats() {
   const bd = st.byDiff[d] = st.byDiff[d] || { runs: 0, wins: 0 };
   bd.runs++; bd.wins += won;
   if (!S.returned && S.killer) st.killers[S.killer] = (st.killers[S.killer] || 0) + 1;
+  st.useRuns++; st.useWins += won;
+  for (const [k, n] of Object.entries(runUsage())) {
+    const u = st.use[k] = st.use[k] || { runs: 0, wins: 0, n: 0 };
+    u.runs++; u.wins += won; u.n += n;
+  }
 }
 
 // 踏破 > 到達階 > 早さ の順に評価
@@ -846,13 +869,13 @@ function playerAct(dx, dy) {
   const npc = !e && npcAt(tx, ty);
   if (npc) { interact(npc); save(); updateHud(); return true; }
   if (e) {
-    playerHit(e, 1, true); bump(p, dx, dy);
+    track('attack'); playerHit(e, 1, true); bump(p, dx, dy);
   } else if (walkable(tx, ty)) {
     if (petAt(tx, ty)) { S.pet.x = p.x; S.pet.y = p.y; } // 仲間とは入れ替わる
     p.x = tx; p.y = ty;
     stepOn(tx, ty);
   } else if (S.secret && S.secret.found && !S.secret.opened && S.secret.door[0] === tx && S.secret.door[1] === ty) {
-    S.secret.opened = true; S.map[idx(tx, ty)] = FLOOR;
+    S.secret.opened = true; S.map[idx(tx, ty)] = FLOOR; track('secret');
     log('ひび割れた壁を押し崩した。隠し部屋だ！', 'good');
     unlock('secret');
   } else {
@@ -933,6 +956,7 @@ function buy(npc, i) {
     case 'equip': S.items.push({ kind: 'equip', eq: it.eq, plus: 0, cursed: false, known: true, x: p.x, y: p.y }); offerEquip(S.items[S.items.length - 1]); break;
   }
   log(`${stockLabel(it)}を買った。（残り ${p.gold}G）`, 'good'); sfx('pick');
+  track('shop'); track('buy:' + it.kind);
   unlock('shopper');
 }
 function showShop(npc) {
@@ -945,17 +969,17 @@ function showShop(npc) {
   const g = p.gold || 0, back = () => { save(); updateHud(); showShop(npc); };
   const unknown = p.bag.find(b => !isKnown(b));
   btns.push([`🔍 鑑定（袋の未鑑定品1種類）　${SHOP_FEE.identify}G`, () => {
-    p.gold -= SHOP_FEE.identify; const look = bagName(unknown); identify(unknown.kind, unknown.t);
+    p.gold -= SHOP_FEE.identify; track('identify'); const look = bagName(unknown); identify(unknown.kind, unknown.t);
     log(`商人の鑑定：${look}は${bagName(unknown)}だ。`, 'good'); back();
   }, false, !unknown || g < SHOP_FEE.identify]);
   const cursed = ['weapon', 'armor', 'charm'].some(sl => p.eq[sl] && eqMod(sl).cursed);
   btns.push([`🕯️ 解呪（装備の呪いを解く）　${SHOP_FEE.uncurse}G`, () => {
-    p.gold -= SHOP_FEE.uncurse; uncurseAll(); log('商人が呪いを祓ってくれた。', 'good'); back();
+    p.gold -= SHOP_FEE.uncurse; track('uncurse'); uncurseAll(); log('商人が呪いを祓ってくれた。', 'good'); back();
   }, false, !cursed || g < SHOP_FEE.uncurse]);
   const canSmith = ['weapon', 'armor', 'charm'].filter(sl => p.eq[sl] && eqMod(sl).plus < 3);
   btns.push([`⚒️ 鍛冶（装備1つを+1）　${SHOP_FEE.smith}G`, () => {
     showOverlay('鍛冶', '<p>どの装備を鍛える？（最大+3）</p>', canSmith.map(sl => [`${SLOT_NAME[sl]}：${eqLabel(curEquip(sl))}`, () => {
-      p.gold -= SHOP_FEE.smith; enhanceSlot(sl); back();
+      p.gold -= SHOP_FEE.smith; track('smith'); enhanceSlot(sl); back();
     }]).concat([['やめる', () => showShop(npc)]]));
   }, false, !canSmith.length || g < SHOP_FEE.smith]);
   btns.push(['店を出る', () => { save(); updateHud(); }, true]);
@@ -964,12 +988,12 @@ function showShop(npc) {
 
 function interact(n) {
   const p = S.p, d = NPCS[n.kind];
-  const done = () => { S.npcs.splice(S.npcs.indexOf(n), 1); save(); updateHud(); };
+  const done = () => { track(n.kind); S.npcs.splice(S.npcs.indexOf(n), 1); save(); updateHud(); };
   switch (n.kind) {
     case 'merchant': showShop(n); break;
     case 'chest':
       if (!(p.keys > 0)) { log('宝箱には鍵がかかっている。🔑が必要だ。'); return; }
-      p.keys--; S.npcs.splice(S.npcs.indexOf(n), 1); unlock('chest'); sfx('level');
+      p.keys--; S.npcs.splice(S.npcs.indexOf(n), 1); unlock('chest'); sfx('level'); track('chest');
       if (rnd() < 0.6) {
         S.items.push({ kind: 'equip', ...rollEquip(S.depth + 3), x: n.x, y: n.y });
         log('宝箱を開けた！ 装備品が入っていた。', 'good');
@@ -1007,7 +1031,7 @@ function interact(n) {
       if (S.pet) { log('もう仲間がいる。'); return; }
       S.pet = { kind: 'dog', name: '灯り犬', ch: '🐕', x: n.x, y: n.y, vx: n.x, vy: n.y, hp: 1, maxHp: 1, atk: 1 };
       petScale(); S.pet.hp = S.pet.maxHp;
-      log('檻を開けた。灯り犬が仲間になった！', 'good'); sfx('level'); unlock('pet');
+      log('檻を開けた。灯り犬が仲間になった！', 'good'); sfx('level'); unlock('pet'); track('cage');
       S.npcs.splice(S.npcs.indexOf(n), 1);
       break;
   }
@@ -1172,7 +1196,7 @@ function takeEquip(it) {
   META.equips = META.equips || {};
   META.equips[it.eq] = (META.equips[it.eq] || 0) + 1; saveMeta();
   const old = setEquip(e.slot, it.eq, it);
-  if (old) S.items.push({ kind: 'equip', ...old, x: it.x, y: it.y });
+  if (old) { S.items.push({ kind: 'equip', ...old, x: it.x, y: it.y }); track('equip'); }
   const now = { eq: it.eq, plus: it.plus || 0, cursed: !!it.cursed, seals: it.seals || [], known: true };
   log(`${eqLabel(now)}を装備した。（${eqFullDesc(now)}）`, 'good');
   if (now.cursed) {
@@ -1206,7 +1230,7 @@ function synthEquip(it) {
   setEquip(e.slot, cur.eq, res);
   const gained = res.seals.filter(id => !(cur.seals || []).includes(id));
   log(`${eqLabel({ ...it, known: true })}を合成した。→ ${eqLabel(res)}${gained.length ? `（印${gained.map(id => EQUIPS[id].ch).join('')}を受け継いだ）` : ''}`, 'good');
-  sfx('level'); unlock('synth');
+  sfx('level'); unlock('synth'); track('synth');
   if (it.cursed) { log('混ぜた装備は呪われていた！ 呪いまで受け継いでしまった。', 'bad'); vibe(60); unlock('cursed'); }
   if (res.seals.length >= SEAL_MAX) unlock('seal3');
   if (res.plus >= 3) unlock('plus3');
@@ -1450,6 +1474,7 @@ function useSkill(id) {
     }
   }
   if (!ok) { updateHud(); return; }
+  track('skill'); track('skill:' + id);
   p.cd[id] = Math.max(1, sk.cd - (hasSkill('mana') ? 2 : 0)) + 1; // このターンの終わりに1減るので+1
   sfx('skill');
   if (S.over) { afterTurn(); return; }
@@ -1511,7 +1536,7 @@ function promote() {
   p.maxHp += c.promo.hp; p.hp += c.promo.hp; p.atk += c.promo.atk; p.def += c.promo.def;
   if (!p.skills.includes(c.skill)) learnSkill(c.skill);
   log(`${c.ch} ${c.name}に転職した！`, 'good'); popup(p.x, p.y, c.name, '#ffd76e'); sfx('level'); vibe([30, 40, 30]);
-  unlock('promote');
+  unlock('promote'); track('promote');
   return true;
 }
 
@@ -1600,7 +1625,7 @@ function fire() {
   const t = nearestTarget(fireRange());
   if (!t) { log('狙える敵が見えない。'); return; }
   if (incapacitated()) return;
-  shotFx(p.x, p.y, t.x, t.y, bow ? '➶' : '⭐'); sfx('shoot');
+  track('fire'); shotFx(p.x, p.y, t.x, t.y, bow ? '➶' : '⭐'); sfx('shoot');
   if (bow) { log(`${MONSTERS[t.kind].name}に矢を放った。`); playerHit(t, rangedMul(), true); }
   else { p.stars--; log(`${MONSTERS[t.kind].name}に投げ星を投げた。`); playerHit(t, 1.6 * rangedMul(), true); }
   if (S.over) { afterTurn(); return; }
@@ -1627,7 +1652,7 @@ function useOil() {
   if (incapacitated()) return;
   const p = S.p;
   if (p.oil >= p.maxOil) { log('ランタンはもう満タンだ。'); return; }
-  p.oils--;
+  p.oils--; track('oil');
   const add = Math.min(60, p.maxOil - p.oil);
   p.oil += add;
   popup(p.x, p.y, `🪔+${add}`, '#ffd36e');
@@ -1639,7 +1664,7 @@ function usePotion() {
   if (!S || S.over || busy || S.p.potions <= 0) return;
   if (incapacitated()) return;
   const p = S.p;
-  p.potions--; S.usedPotion = true;
+  p.potions--; S.usedPotion = true; track('potion');
   const h = Math.min(p.maxHp - p.hp, 12 + Math.floor(p.maxHp * 0.3));
   p.hp += h; p.poison = 0; p.para = 0; p.conf = 0;
   popup(p.x, p.y, `+${h}`, '#8fe388');
@@ -1675,7 +1700,7 @@ function useBagItem(i) {
   if (!S || S.over || busy) return;
   const p = S.p, it = p.bag[i]; if (!it) return;
   if (incapacitated()) return;
-  p.bag.splice(i, 1);
+  p.bag.splice(i, 1); track('bag'); track(`bag:${it.kind}:${it.t}`);
   const was = isKnown(it), look = bagName(it);
   identify(it.kind, it.t);
   const d = BAG_DEFS[it.kind][it.t];
@@ -1761,7 +1786,7 @@ function useBomb() {
   if (!S || S.over || busy || S.p.bombs <= 0) return;
   if (incapacitated()) return;
   const p = S.p;
-  p.bombs--;
+  p.bombs--; track('bomb');
   explosion = { x: p.x, y: p.y, t: 0 }; sfx('boom'); vibe(90);
   let hit = 0; S.bombKills = 0;
   for (const e of S.enemies.slice()) {
@@ -1780,6 +1805,7 @@ function useBomb() {
 
 function waitTurn() {
   if (!S || S.over || busy) return;
+  track('wait');
   if (S.p.hp < S.p.maxHp && S.p.oil > 0 && S.turns % 2 === 0) S.p.hp++;
   endTurn(true);
 }
@@ -2172,6 +2198,7 @@ ${BASE_CLASSES.map(k => `<p><b>${CLASSES[k].ch} ${CLASSES[k].name}</b></p><ul>${
 <h3>記録</h3>
 <p>評価は「踏破したか」→「到達した階」の順。図鑑には倒した敵・拾ったアイテム・装備品が記録される。</p>
 <p>タイトルの「📊 統計」で、終えた冒険の回数・踏破回数と勝率・最深到達・最高レベル・通算撃破・通算ターン、職業ごと・難易度ごとの勝率、よく倒された相手が見られる。</p>
+<p>「機能ごとの踏破率」では、近接攻撃・技・回復薬・合成・商人・宝箱・転職などの機能（ほかに技ごと・謎の薬と巻物ごと・商人の品ごと）について、<b>使った冒険</b>と<b>使わなかった冒険</b>の踏破率を比べ、差が大きい順に「使うと勝てる機能」「使うと負ける機能」を出す（使った・使わなかった冒険がそれぞれ${USE_MIN}回以上あるものだけ）。まだ一度も使っていない機能もわかる。冒険を終えたとき（倒れた・帰還した）に記録し、途中であきらめた冒険は数えない。記録はこの端末の中だけにあり、「📋 機能の記録をコピー」で文字（JSON）として取り出せる。</p>
 <h3>保存</h3>
 <p>1ターンごとに自動で保存される。アプリを閉じたりスマホを切っても、タイトルの「続きから」でその階のその場所から再開できる。メニューの「💾 中断してタイトルへ」でもいつでも中断できる。「あきらめて」を選ぶとその冒険は消える。</p>
 <h3>効果音と振動</h3>
@@ -2227,6 +2254,7 @@ function resume(saved) {
   for (const sl in S.p.eqm) if (S.p.eqm[sl] && S.p.eqm[sl].seals) S.p.eqm[sl].seals = fixSeals(S.p.eqm[sl].seals);
   for (const it of S.items) if (it.seals) it.seals = fixSeals(it.seals);
   if (!S.chal) S.chal = {};
+  if (!S.used) S.used = {};
   if (S.won && !S.returned && S.depth === MAX_FLOOR && !S.enemies.some(e => e.kind === 'boss') && !S.map.includes(STAIRS)) {
     // 旧バージョンで踏破済みのセーブ: 階段を出しておく
     const i = S.map.indexOf(FLOOR); if (i >= 0) S.map[i] = STAIRS;
@@ -2318,7 +2346,61 @@ ${row('欠片（累計）', META.totalShards)}${row('実績', `${ACHS.filter(a =
 <h3>難易度ごと</h3><table class="stats">${head('難易度', '回数', '踏破', '勝率')}${diffs}</table>
 <h3>よく倒された相手</h3>${killers.length ? `<table class="stats">${killers.map(([n, c]) => row(n, `${c}回`)).join('')}</table>` : '<p>まだない</p>'}
 <p class="center"><small>統計はこの機能が入ってから終えた冒険を数える（通算撃破と欠片はそれ以前も含む）。</small></p>`;
-  showOverlay('統計', body, [['もどる', showTitle, true]]);
+  showOverlay('統計', body + usageHtml(st), [['📋 機能の記録をコピー', showUsageData], ['もどる', showTitle, true]]);
+}
+
+// ---------- 機能ごとの踏破率 ----------
+const USE_MIN = 3; // 「勝てる・負ける」に出すには、使った冒険・使わなかった冒険がそれぞれこの回数以上いる
+// 機能 k を使った冒険・使わなかった冒険の数と踏破率。diff は踏破率の差（%ポイント、比べられないときは null）
+function useCompare(st, k) {
+  const u = st.use[k] || { runs: 0, wins: 0, n: 0 }, nr = st.useRuns - u.runs, nw = st.useWins - u.wins;
+  const diff = u.runs && nr ? Math.round((u.wins / u.runs - nw / nr) * 100) : null;
+  return { runs: u.runs, wins: u.wins, n: u.n, nr, nw, diff };
+}
+// 表に並べる機能: [記録のキー, 表示名, 回数のキー]
+function useEntries() {
+  const bag = Object.entries(BAG_DEFS).flatMap(([kind, defs]) => Object.entries(defs).map(([t, d]) => [`bag:${kind}:${t}`, `${ITEMS[kind].ch} ${d.name}`]));
+  return {
+    main: USES.map(([k, l]) => [k, l, k]),
+    skills: Object.entries(SKILLS).map(([k, sk]) => [`learn:${k}`, `${sk.ch} ${sk.name}`, sk.type === 'active' ? `skill:${k}` : null]),
+    bag: bag.map(([k, l]) => [k, l, k]),
+    buy: BUY_KINDS.map(k => [`buy:${k}`, k === 'equip' ? '🗡️ 装備品' : k === 'mscroll' ? `📃 ${MSCROLLS.enhance.name}` : `${ITEMS[k].ch} ${ITEMS[k].name}`, `buy:${k}`]),
+  };
+}
+const signed = d => d === null ? '-' : d > 0 ? `+${d}` : `${d}`;
+function useTable(st, rows, used) {
+  const head = `<tr><th>機能</th><th>${used}</th><th>回数</th><th>踏破率<br><small>使った/使わない</small></th><th>差</th></tr>`;
+  return `<table class="stats use">${head}${rows.map(([k, l, nk]) => {
+    const c = useCompare(st, k), n = nk ? (st.use[nk] || { n: 0 }).n : '-';
+    return `<tr><td>${l}</td><td>${c.runs}</td><td>${n}</td><td>${rate(c.wins, c.runs)}/${rate(c.nw, c.nr)}</td><td>${signed(c.diff)}</td></tr>`;
+  }).join('')}</table>`;
+}
+function usageHtml(st) {
+  const g = useEntries(), all = [...g.main, ...g.skills, ...g.bag, ...g.buy];
+  const ok = all.map(([k, l]) => [l, useCompare(st, k)]).filter(([, c]) => c.runs >= USE_MIN && c.nr >= USE_MIN && c.diff !== 0);
+  const top = (list, f) => list.length ? list.slice(0, 3).map(([l, c]) => `<div>${l}：${rate(c.wins, c.runs)}（使わないと${rate(c.nw, c.nr)}）</div>`).join('') : '<div>まだ分からない</div>';
+  const win = ok.filter(([, c]) => c.diff > 0).sort((a, b) => b[1].diff - a[1].diff);
+  const lose = ok.filter(([, c]) => c.diff < 0).sort((a, b) => a[1].diff - b[1].diff);
+  const never = g.main.filter(([k]) => !st.use[k]).map(([, l]) => l);
+  const intro = `<p><small>この機能が入ってから終えた冒険 ${st.useRuns}回（踏破 ${st.useWins}回）を、その機能を<b>使った冒険</b>と<b>使わなかった冒険</b>に分けて踏破率を比べる。差が＋なら使うと勝ちやすく、−なら使うと負けやすい。偶然の差もあるので回数が少ないうちは目安。「勝てる・負ける」には、使った・使わなかった冒険がそれぞれ${USE_MIN}回以上ある機能だけを出す。記録はこの端末の中だけにあり、どこにも送らない。</small></p>`;
+  const body = `${intro}<p><b>使うと勝てる機能</b></p>${top(win)}<p><b>使うと負ける機能</b></p>${top(lose)}`
+    + `<p><b>使ったことがない機能</b></p><div>${st.useRuns ? never.join('、') || 'なし' : 'まだ記録がない'}</div>`
+    + useTable(st, g.main, '使った冒険')
+    + fold('技ごと（覚えた冒険で比べる）', useTable(st, g.skills, '覚えた冒険'))
+    + fold('謎の薬・巻物ごと', useTable(st, g.bag, '使った冒険'))
+    + fold('商人で買った品ごと', useTable(st, g.buy, '買った冒険'));
+  return `<h3>機能ごとの踏破率</h3>${fold('使うと勝てる機能・負ける機能を見る', body)}`;
+}
+// 記録をそのまま JSON で見せる（コピーして持ち出せる）
+function usageJson() {
+  const st = Object.assign(defaultStats(), META.stats);
+  return JSON.stringify({ game: 'tomoshibi', runs: st.useRuns, wins: st.useWins, use: st.use });
+}
+function showUsageData() {
+  const txt = usageJson();
+  showOverlay('機能の記録', `<p id="useMsg">コピーできないときは、下の文字を長押しして全部選んでコピーする。</p><textarea id="useData" class="dump" readonly rows="8">${txt}</textarea>`, [['統計にもどる', showStats, true]]);
+  const done = () => { $('useMsg').textContent = 'クリップボードにコピーした。'; };
+  try { navigator.clipboard.writeText(txt).then(done, () => {}); } catch (e) {}
 }
 
 function showEnd() {
@@ -2364,6 +2446,7 @@ function showMenu(more) {
 // 探索済みの地図（メニューから）
 function showMap() {
   if (!S) return;
+  track('map');
   showOverlay(`B${S.depth}F の地図`, '<canvas id="mapCv" style="width:100%;display:block;border-radius:8px;background:#050407"></canvas><p class="center"><small>🔴 自分　🟨 階段　明るい道 = 通った場所</small></p>', [['もどる', () => {}, true]]);
   const c = $('mapCv');
   const w = c.getBoundingClientRect().width || 300;

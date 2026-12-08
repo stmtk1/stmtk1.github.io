@@ -1,7 +1,7 @@
 // バランス計測（scripts/balance-lib.ts）と、置き物が通り道をふさがないことのテスト
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatTable, playConfig, summarize, type RunResult } from "../../scripts/balance-lib.ts";
+import { formatTable, formatUsage, playConfig, summarize, useLabels, type RunResult } from "../../scripts/balance-lib.ts";
 import { loadGame } from "./support.ts";
 
 const opts = { runs: 2, seed: 5, maxSteps: 3000, upg: "none" as const };
@@ -25,7 +25,7 @@ test("ボットは難易度・縛り・永続強化の指定どおりの条件�
 });
 
 test("集計は踏破率・到達階の分布・倒された原因を割合で出し、表にできる", () => {
-  const base = { cls: "warrior", diff: "normal", chal: "", lv: 3, kills: 5, usedPotion: false, promoted: false, maxEnemies: 4 };
+  const base = { cls: "warrior", diff: "normal", chal: "", lv: 3, kills: 5, usedPotion: false, promoted: false, maxEnemies: 4, used: {} };
   const rs: RunResult[] = [
     { ...base, won: true, depth: 10, turns: 1000, cause: "踏破", oilOut: false, darkTurns: 0 },
     { ...base, won: false, depth: 3, turns: 300, cause: "闇", oilOut: true, darkTurns: 40 },
@@ -46,6 +46,30 @@ test("集計は踏破率・到達階の分布・倒された原因を割合で�
   assert.match(md, /\| テスト \| 4 \| 25% \| 4\.5 \| 3\.5 \|/);
   assert.match(md, /\| テスト \| 闇 50%、時間切れ 25% \|/);
   assert.match(md, /\| 空 \| 0 \| 0% \| 0\.0 \| 0 \|/);
+});
+
+test("ボットの結果には使った機能が入り、使った冒険と使わなかった冒険の踏破率を差の大きい順に表にできる", () => {
+  const rs = playConfig({ cls: "warrior", diff: "normal", chal: "" }, { ...opts, runs: 1 });
+  assert.ok(rs[0].used.attack > 0, "近接攻撃を数えている");
+  assert.equal(rs[0].used["learn:sweep"], 1, "最初の技を覚えた冒険として数える");
+  const base = { cls: "warrior", diff: "normal", chal: "", lv: 3, kills: 5, usedPotion: false, promoted: false, maxEnemies: 4, depth: 5, turns: 100, cause: "闇", oilOut: false, darkTurns: 0 };
+  const sample: RunResult[] = [
+    { ...base, won: true, used: { synth: 2, potion: 1 } },
+    { ...base, won: true, used: { synth: 1 } },
+    { ...base, won: false, used: { potion: 3 } },
+    { ...base, won: false, used: {} },
+  ];
+  const labels: Array<[string, string]> = [["potion", "回復薬"], ["synth", "合成"], ["bomb", "爆弾"]];
+  const md = formatUsage("表", sample, labels);
+  const lines = md.split("\n").filter((l) => /^\| (回復薬|合成|爆弾) /.test(l));
+  assert.deepEqual(lines, [
+    "| 合成 | 50% | 1.5 | 100% | 0% | +100 |",
+    "| 回復薬 | 50% | 2.0 | 50% | 50% | 0 |",
+    "| 爆弾 | 0% | 0.0 | - | 50% | - |",
+  ]);
+  assert.match(formatUsage("空", [], labels), /\| 合成 \| 0% \| 0\.0 \| - \| - \| - \|/);
+  const ls = useLabels();
+  assert.ok(ls.some(([k, l]) => k === "synth" && l.includes("合成")));
 });
 
 test("宝箱などの置き物は通り道をふさがず、どの階でも置き物を通らずに階段へ行ける", () => {

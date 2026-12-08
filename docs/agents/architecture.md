@@ -113,6 +113,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 | `lastDir` | `[dx, dy]` | 最後に動いた方向（突進・一閃が使う） |
 | `over` / `won` / `returned` / `finished` / `endShown` | boolean | 終了・踏破・帰還・記録済み・終了画面表示済み |
 | `usedPotion` | boolean | 回復薬を使ったか（実績用） |
+| `used` | object | この冒険で使った機能の回数（`track(キー)` が数える。キーは `USES`・`skill:技`・`bag:種類:正体`・`buy:品`）。古いセーブは `resume()` が `{}` を補う |
 | `killer` | string | 倒された相手の名前 |
 | `newAch` | string[] | この冒険で達成した実績 |
 | `earned` | number | この冒険でもらった欠片 |
@@ -157,7 +158,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 | `daily` | 今日の迷宮の日ごとの最高記録 `{ 'YYYY-MM-DD': { score, depth, won, turns, cls } }` |
 | `runs` | 冒険を始めた回数 |
 | `diff` / `chal` | 次の冒険の難易度と縛り（`showDifficulty` で変える） |
-| `stats` | 統計 `defaultStats()` の形（`runs`・`wins`・`deepest`・`turns`・`kills`・`maxLv`・`byClass`・`byDiff`・`killers`）。`finishRun` → `recordStats` が更新 |
+| `stats` | 統計 `defaultStats()` の形（`runs`・`wins`・`deepest`・`turns`・`kills`・`maxLv`・`byClass`・`byDiff`・`killers`、機能の記録 `useRuns`・`useWins`・`use`（キー → `{ runs, wins, n }`））。`finishRun` → `recordStats` が更新 |
 
 自己ベストは `localStorage['tomoshibi-best-v1']`（`{ score, depth, won, turns, lv }`）。評価は `runScore()`: 踏破していれば `1000 + 階 × 20 − ターン / 1000`、していなければ `階 × 10`。
 
