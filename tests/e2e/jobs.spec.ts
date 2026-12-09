@@ -67,3 +67,19 @@ test("技ボタンを押すと技が出て、待ち時間が表示される", as
   await expect(btn).toContainText(/\d/);
   expect(await game<number>(page, "S.enemies[0].hp")).toBeLessThan(99);
 });
+
+test("技を使うとMPが減り、MPが足りないと技ボタンが押せない", async ({ page }) => {
+  await startAdventure(page, "剣士");
+  await clearAround(page);
+  await expect(page.locator("#mpText")).toHaveText("10/10");
+  const btn = page.locator("#skills button").first();
+  await expect(btn.locator("i.mp")).toHaveText("MP3");
+  await game(page, "S.enemies.push(Object.assign(makeMonster('golem', S.p.x + 1, S.p.y, 1), { awake: true, hp: 99 })); updateHud()");
+  await btn.tap();
+  await expect(page.locator("#mpText")).toHaveText("7/10");
+  await game(page, "S.p.cd = {}; S.p.mp = 2; updateHud()");
+  await expect(btn).toBeDisabled();
+  await expect(btn).toContainText("薙ぎ払い");
+  await game(page, "S.p.mp = 3; updateHud()");
+  await expect(btn).toBeEnabled();
+});
