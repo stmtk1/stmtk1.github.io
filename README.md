@@ -53,7 +53,7 @@ pnpm test:e2e -g "商人"
 - `edge-cases.test.ts` … 使えない条件・境界値・古いセーブからの再開
 - `synth.test.ts` … 装備の合成
 - `difficulty.test.ts` … 難易度・縛り・統計・折りたたみ
-- `balance.test.ts` … バランス計測のボットと集計、置き物が通り道をふさがないこと
+- `balance.test.ts` … バランス計測のボット（人間らしいボット human の場面ごとの判断を含む）と集計、置き物が通り道をふさがないこと
 - `usage.test.ts` … 機能の使用記録と、使った・使わなかった冒険の踏破率の比較
 - `upgrades.test.ts` … 永続強化の上限・費用・新しい強化の効果
 
@@ -78,6 +78,7 @@ pnpm test:e2e -g "商人"
 ```sh
 pnpm balance                          # 職業別・難易度別・縛り別に、各条件 100 回ずつ自動で遊ばせて表にする
 pnpm balance --runs 30 --only class   # 職業別だけを 30 回ずつ（短時間）
+pnpm balance --bot simple             # 以前のボットで計測する（既定は人間らしく遊ぶ human）
 ```
 
 同じ引数なら同じ結果になるので、数値を変える前後で比べられます。ボットの遊び方・表の見方・目安は [`docs/balance.md`](docs/balance.md) を見てください。

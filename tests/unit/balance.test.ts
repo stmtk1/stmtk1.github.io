@@ -1,10 +1,10 @@
 // バランス計測（scripts/balance-lib.ts）と、置き物が通り道をふさがないことのテスト
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatTable, formatUsage, playConfig, summarize, useLabels, type RunResult } from "../../scripts/balance-lib.ts";
-import { loadGame } from "./support.ts";
+import { formatTable, formatUsage, loadBots, playConfig, summarize, useLabels, type RunResult } from "../../scripts/balance-lib.ts";
+import { floorAt, loadGame, putEnemy, start, type Game } from "./support.ts";
 
-const opts = { runs: 2, seed: 5, maxSteps: 3000, upg: "none" as const };
+const opts = { runs: 2, seed: 5, maxSteps: 3000, upg: "none" as const, bot: "simple" as const };
 
 test("ボットの計測は同じシード・同じ回数なら同じ結果になる", () => {
   const a = playConfig({ cls: "warrior", diff: "normal", chal: "" }, opts);
@@ -70,6 +70,98 @@ test("ボットの結果には使った機能が入り、使った冒険と使�
   assert.match(formatUsage("空", [], labels), /\| 合成 \| 0% \| 0\.0 \| - \| - \| - \|/);
   const ls = useLabels();
   assert.ok(ls.some(([k, l]) => k === "synth" && l.includes("合成")));
+});
+
+// 人間らしいボット（human）の場面ごとの判断。start() で敵・罠・アイテムを消した B1F に場面を作り、1 行動だけ動かす
+function humanAt(cls = "warrior"): Game {
+  const g = start({ cls });
+  loadBots(g);
+  g.run("S.npcs = []; S.p.bag = []; S.pet = null");
+  return g;
+}
+const humanStep = (g: Game, n = 1) => g.run(`__humanBot(${n}, 1)`);
+
+test("人間らしいボットは既定のボットで、同じシード・同じ回数なら同じ結果になり、simple とは違う遊び方をする", () => {
+  const cfg = { cls: "priest", diff: "normal", chal: "" };
+  const { bot: _bot, ...noBot } = opts;
+  const a = playConfig(cfg, { ...noBot, runs: 1 });
+  assert.deepEqual(a, playConfig(cfg, { ...opts, runs: 1, bot: "human" }), "bot を省くと human");
+  assert.deepEqual(a, playConfig(cfg, { ...noBot, runs: 1 }));
+  const s = playConfig(cfg, { ...opts, runs: 1 });
+  assert.notDeepEqual(a[0].used, s[0].used);
+  assert.ok(a[0].depth >= 1 && a[0].turns > 0);
+});
+
+test("人間らしいボットは、敵の隣で倒れそうなら回復薬を飲み、敵がいなければ回復薬を使わずに休む", () => {
+  const g = humanAt();
+  putEnemy(g, "skel", 1, 0, { atk: 6 });
+  g.run("S.p.hp = 5; S.p.potions = 1; S.p.def = 0");
+  humanStep(g);
+  assert.equal(g.run("S.p.potions"), 0, "回復薬を飲んだ");
+  const h = humanAt();
+  h.run("S.p.hp = 5; S.p.potions = 1; S.p.oil = 100");
+  const used = humanStep(h).used;
+  assert.equal(h.run("S.p.potions"), 1, "回復薬は残す");
+  assert.equal(used.wait, 1, "休んだ");
+});
+
+test("人間らしいボットは、灯油が少ないと休まずに先へ進む", () => {
+  const g = humanAt();
+  g.run("S.p.hp = 5; S.p.oil = 30; S.p.oils = 0");
+  assert.ok(!humanStep(g).used.wait, "灯油 30 では休まない");
+});
+
+test("人間らしいボットは、安全なときに謎の薬を試し、正体がわかった悪い薬は捨てる", () => {
+  const g = humanAt();
+  g.run("S.p.bag = [{ kind: 'mpotion', t: 'heal' }]");
+  humanStep(g);
+  assert.equal(g.run("S.p.bag.length"), 0, "飲んだ");
+  assert.equal(g.run("isKnown({ kind: 'mpotion', t: 'heal' })"), true);
+  g.run("identify('mpotion', 'poison'); S.p.bag = [{ kind: 'mpotion', t: 'poison' }]");
+  humanStep(g);
+  assert.equal(g.run("S.p.bag.length"), 0, "捨てた");
+  assert.equal(g.run("S.p.poison || 0"), 0, "飲んではいない");
+});
+
+test("人間らしいボットは、強化の巻物を読むと選ぶ画面で武器を強化する", () => {
+  const g = humanAt();
+  g.run("identify('mscroll', 'enhance'); S.p.bag = [{ kind: 'mscroll', t: 'enhance' }]; setEquip('weapon', 'sword2')");
+  const t = g.run("S.turns");
+  humanStep(g);
+  assert.equal(g.run("eqMod('weapon').plus"), 1);
+  assert.equal(g.run("S.turns"), t + 1, "選んだあとにターンが進む");
+  assert.equal(g.run("busy"), false);
+});
+
+test("人間らしいボットは、隣の商人で回復薬・灯油を買い、呪いを解き、店を閉じる", () => {
+  const g = humanAt();
+  const [x, y] = floorAt(g, 1, 0);
+  g.run(`S.npcs = [{ kind: 'merchant', x: ${x}, y: ${y}, stock: makeStock(3) }]; S.p.gold = 200; S.p.potions = 0; S.p.oils = 0; setEquip('weapon', 'dagger', { plus: -1, cursed: true })`);
+  humanStep(g);
+  assert.ok(g.run("S.p.potions") >= 3, "回復薬を 3 つまで買う");
+  assert.equal(g.run("S.p.oils"), 2, "予備の灯油を 2 つまで買う");
+  assert.equal(g.run("eqMod('weapon').cursed"), false, "商人の解呪");
+  assert.equal(g.overlayShown(), false, "店を閉じている");
+});
+
+test("人間らしいボットは、良い装備に持ち替え、得のない別の装備は合成せずに置いていく", () => {
+  const g = humanAt();
+  g.run("setEquip('weapon', 'dagger'); S.items.push({ kind: 'equip', eq: 'sword2', plus: 0, cursed: false, known: false, x: S.p.x, y: S.p.y }); S.offerEquip = S.items[S.items.length - 1]");
+  humanStep(g);
+  assert.equal(g.run("S.p.eq.weapon"), "sword2");
+  g.run("S.items = [{ kind: 'equip', eq: 'dagger', plus: 0, cursed: false, known: false, x: S.p.x, y: S.p.y }]; S.offerEquip = S.items[0]");
+  humanStep(g);
+  assert.equal(g.run("S.p.eq.weapon"), "sword2");
+  assert.equal(g.run("S.items.length"), 1, "置いていく");
+  assert.equal(g.run("eqMod('weapon').plus"), 0, "合成していない");
+});
+
+test("人間らしいボットは、見つけた隠し部屋の亀裂を押し崩す（閉じた隠し部屋に転移しても出られる）", () => {
+  const g = humanAt();
+  const [x, y] = g.run("[S.p.x + 1, S.p.y]");
+  g.run(`S.map[idx(${x}, ${y})] = WALL; S.secret = { door: [${x}, ${y}], room: { x: 0, y: 0, w: 1, h: 1 }, found: true, opened: false }`);
+  humanStep(g);
+  assert.equal(g.run("S.secret.opened"), true);
 });
 
 test("宝箱などの置き物は通り道をふさがず、どの階でも置き物を通らずに階段へ行ける", () => {
