@@ -94,15 +94,18 @@ globalThis.__bot = function (maxSteps) {
       if (ready.length) { const t = S.turns; useSkill(ready[0]); busy = false; if (S.turns !== t) continue; }
     }
     if (adj.length) { playerAct(adj[0].x - p.x, adj[0].y - p.y); continue; }
-    if (seen.length && (eqStat('ranged') > 0 || p.stars > 0) && nearestTarget(fireRange())) { fire(); continue; }
+    if (seen.length && (canShoot() || p.stars > 0) && nearestTarget(fireRange())) { fire(); continue; }
     // 敵が見えず、HP が半分未満で灯油に余裕があれば休む
     if (!seen.length && p.hp < p.maxHp * 0.5 && p.oil > 60) { waitTurn(); continue; }
-    // 隣の置き物: 商人では回復薬→灯油の順に買える分だけ買い、宝箱は鍵があれば開ける（1 つにつき 1 回だけ）
+    // 隣の置き物: 商人では回復薬→灯油の順に買える分だけ買い（弓があれば矢も2回まで）、宝箱は鍵があれば開ける（1 つにつき 1 回だけ）
     const npc = DIRS.map(([dx, dy]) => npcAt(p.x + dx, p.y + dy)).find(n => n && !n.__botDone && (n.kind !== 'chest' || p.keys > 0));
     if (npc) {
       npc.__botDone = true;
       if (npc.kind === 'merchant') {
         for (const i of [0, 1, 0, 1]) { const it = npc.stock[i]; if (it && !it.sold && (p.gold || 0) >= it.price) buy(npc, i); }
+        // 弓を持っていれば矢も買う
+        const ai = npc.stock.findIndex(it => it.kind === 'arrow');
+        if (eqStat('ranged') > 0) for (let n = 0; n < 2; n++) if ((p.gold || 0) >= npc.stock[ai].price) buy(npc, ai);
         save(); updateHud(); continue;
       }
       playerAct(npc.x - p.x, npc.y - p.y); continue;

@@ -123,7 +123,7 @@ test('睡眠は攻撃されると目が覚め、回復薬で状態異常が治�
   assert.equal(g.run('S.p.poison'), 0);
 });
 
-test('投げ星は1つ減り、弓なら減らずに何度でも撃てる', () => {
+test('投げ星は1つ減り、弓なら矢を1本使い、矢がなくなると投げ星を投げる', () => {
   const g = start();
   const [x, y] = floorAt(g, 2, 0);
   floorAt(g, 1, 0);
@@ -132,8 +132,10 @@ test('投げ星は1つ減り、弓なら減らずに何度でも撃てる', () =
   g.run('fire()');
   assert.equal(g.run('S.p.stars'), 1);
   assert.ok(g.run('S.enemies[0].hp') < hp);
-  g.run(`setEquip('weapon', 'bow'); S.enemies[0].x = ${x}; S.enemies[0].y = ${y}; computeFov(); fire()`);
-  assert.equal(g.run('S.p.stars'), 1);
+  g.run(`setEquip('weapon', 'bow'); S.p.arrows = 1; S.enemies[0].x = ${x}; S.enemies[0].y = ${y}; computeFov(); fire()`);
+  assert.deepEqual(g.run('[S.p.stars, S.p.arrows]'), [1, 0], '矢を1本使い、投げ星は減らない');
+  g.run(`S.enemies[0].x = ${x}; S.enemies[0].y = ${y}; computeFov(); fire()`);
+  assert.deepEqual(g.run('[S.p.stars, S.p.arrows]'), [0, 0], '矢がなければ投げ星を投げる');
 });
 
 test('遠距離攻撃する敵は離れていても撃ってくる', () => {

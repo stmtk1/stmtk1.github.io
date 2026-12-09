@@ -23,13 +23,18 @@ for (const [name, skill] of [["狩人", "狙撃"], ["僧侶", "祈り"]]) {
   });
 }
 
-test("狩人は🏹ボタンで矢を射て敵を攻撃できる", async ({ page }) => {
+test("狩人は🏹ボタンで矢を射て敵を攻撃でき、矢が1本ずつ減り、なくなると投げ星になる", async ({ page }) => {
   await startAdventure(page, "狩人");
   await clearAround(page);
-  await expect(page.locator("#fireBtn")).toContainText("🏹");
+  await expect(page.locator("#fireBtn")).toHaveText("🏹 20");
   await game(page, "S.enemies.push(Object.assign(makeMonster('golem', S.p.x + 2, S.p.y, 1), { awake: true, hp: 99 })); computeFov()");
   await page.locator("#fireBtn").tap();
   expect(await game<number>(page, "S.enemies[0].hp")).toBeLessThan(99);
+  await expect(page.locator("#fireBtn")).toHaveText("🏹 19");
+  await game(page, "S.p.arrows = 0; updateHud()");
+  await expect(page.locator("#fireBtn")).toHaveText("🎯 6");
+  await game(page, "S.p.stars = 0; updateHud()");
+  await expect(page.locator("#fireBtn")).toBeDisabled();
 });
 
 test("Lv6で技を選ぶと転職の案内が出て、転職すると表示と技が変わる", async ({ page }) => {
