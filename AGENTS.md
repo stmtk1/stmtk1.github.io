@@ -7,7 +7,7 @@ AI エージェント（Claude Code・Codex など）向けの作業ルールで
 | この `AGENTS.md` | 必ず守るルール、コマンド、作業手順、完了条件 | 毎回 |
 | [`docs/agents/architecture.md`](docs/agents/architecture.md) | ファイル構成、`game.js` の構造、状態 `S`・`META`・セーブ形式、描画と入力、PWA | コードを読む・変えるとき |
 | [`docs/agents/game-systems.md`](docs/agents/game-systems.md) | 各ゲームシステム（迷宮生成・戦闘・灯り・技・職業・装備・アイテム・商人・罠・敵 など）の仕様と、関係する関数・定数 | ゲームの仕様を変える・足すとき |
-| [`docs/balance.md`](docs/balance.md) | バランス計測（`pnpm balance`）のボット・表の見方・目安 | 敵・職業・灯油・難易度などの数値を変えるとき |
+| [`docs/balance.md`](docs/balance.md) | バランス計測（`pnpm balance`）のボット（human・simple）・表の見方・目安 | 敵・職業・灯油・難易度などの数値を変えるとき |
 | [`docs/agents/testing.md`](docs/agents/testing.md) | ユニット・E2E テストの構成、ヘルパー、書き方の型、よくある落とし穴 | テストを書く・直すとき（＝機能を変えるときは毎回） |
 
 ## 適用範囲

@@ -5,6 +5,7 @@
 //   pnpm balance --only class         # class / diff / chal のどれかの表だけ
 //   pnpm balance --out balance.md     # 結果をファイルにも書く
 //   pnpm balance --jobs 2             # 同時に動かすワーカー数（既定は CPU の数）
+//   pnpm balance --bot simple         # 以前のボット（決まった順のルール）で計測する。既定は human（人間らしいボット）
 import fs from "node:fs";
 import os from "node:os";
 import { Worker } from "node:worker_threads";
@@ -20,6 +21,7 @@ const opts: Options = {
   seed: Number(arg("seed", "1")),
   maxSteps: Number(arg("steps", "20000")),
   upg: arg("upg", "none") === "max" ? "max" : "none",
+  bot: arg("bot", "human") === "simple" ? "simple" : "human",
 };
 const only = arg("only", "all");
 const out = arg("out", "");
@@ -66,6 +68,7 @@ const sections: string[] = [
   "# 灯火の迷宮 バランス計測レポート",
   "",
   `- 回数: 各条件 ${opts.runs} 回（難易度・縛りの表は 5 職業ぶん合計 ${opts.runs * 5} 回）`,
+  `- ボット: ${opts.bot === "simple" ? "simple（決まった順のルールで遊ぶ）" : "human（人間らしく遊ぶ）"}`,
   `- シード: ${opts.seed}、永続強化: ${opts.upg === "max" ? "すべて最大" : "なし"}、1 回の最大行動数: ${opts.maxSteps}`,
   "- 踏破 = B10F の深淵の目を倒す。ボットは踏破したらそこで終える（深層には進まない）",
   "",
