@@ -51,6 +51,7 @@ const ITEMS = {
   scroll: { ch: '📜', name: '地図の巻物' },
   bomb:   { ch: '💣', name: '爆弾' },
   star:   { ch: '⭐', name: '投げ星' },
+  arrow:  { ch: '🪶', name: '矢の束' },
   gold:   { ch: '💰', name: '金貨袋' },
   key:    { ch: '🔑', name: '宝箱の鍵' },
   mpotion:{ ch: '🧴', name: '謎の薬' },
@@ -109,7 +110,7 @@ function equipDesc(id) {
   if (e.oilSave) t.push('灯油の減り半分');
   if (e.vamp) t.push(`倒すとHP+${e.vamp}`);
   if (e.crit) t.push(`会心+${Math.round(e.crit * 100)}%`);
-  if (e.ranged) t.push('🎯で何度でも矢を射る');
+  if (e.ranged) t.push('🎯で矢を射る（1回に矢1本）');
   return t.join('・');
 }
 // 強化値: 武器は攻撃、防具は防御、装飾品は最大HP×3
@@ -179,11 +180,13 @@ const NPCS = {
 };
 const isMerchantFloor = d => d % 4 === 3;
 
+// 弓は矢を1本ずつ使う（2026-12: 何度でも射てるのは強すぎたので本数を決めた）
+const ARROW_START = 20, ARROW_PICK = 5, ARROW_BUY = 10;
 const CLASSES = {
   warrior: { name: '剣士', ch: '⚔️', desc: '体力と攻撃が高く、正面から戦える。', hp: 26, atk: 4, def: 1, oil: 110, potions: 2, bombs: 0 },
   thief:   { name: '盗賊', ch: '🗝️', desc: '灯油が多く、敵の攻撃を25%でかわす。罠を見つけやすい。爆弾2個を持って出発。', hp: 18, atk: 3, def: 0, oil: 150, potions: 1, bombs: 2, dodge: 0.25 },
   mage:    { name: '魔術師', ch: '🔮', desc: '灯りが1マス広く、爆弾の威力が1.5倍。階を降りるたびに爆弾を1個作る。体は弱い。', hp: 18, atk: 3, def: 0, oil: 120, potions: 2, bombs: 2, mp: 4, light: 1, bombMul: 1.5, bombPerFloor: 1 },
-  hunter:  { name: '狩人', ch: '🏹', desc: '狩人の弓を装備して出発し、遠距離攻撃のダメージが1.3倍。投げ星6個も持つ。', hp: 20, atk: 3, def: 0, oil: 130, potions: 1, bombs: 0, stars: 6, startEq: 'bow', rangedMul: 1.3 },
+  hunter:  { name: '狩人', ch: '🏹', desc: `狩人の弓と矢${ARROW_START}本を持って出発し、遠距離攻撃のダメージが1.3倍。投げ星6個も持つ。`, hp: 20, atk: 3, def: 0, oil: 130, potions: 1, bombs: 0, stars: 6, arrows: ARROW_START, startEq: 'bow', rangedMul: 1.3 },
   priest:  { name: '僧侶', ch: '📿', desc: '階を降りるたびにHPが30%回復し、毒を受けない。攻撃はやや弱い。', hp: 22, atk: 2, def: 1, oil: 130, potions: 1, bombs: 0, mp: 2, floorHeal: 0.3, noPoison: true },
   // 上位ジョブ（Lv6から転職できる。基本の職業の特徴を強めたもの）
   blademaster: { adv: true, base: 'warrior', name: '剣聖', ch: '🗡️', desc: '会心率+10%。転職時に最大HP+10・攻撃+2・防御+1、技「一閃」を覚える。', promo: { hp: 10, atk: 2, def: 1 }, skill: 'issen', crit: 0.1 },
@@ -309,7 +312,7 @@ const SKILLS = {
   issen:    { adv: 'blademaster', name: '一閃', ch: '💫', type: 'active', cd: 8, mp: 4, desc: '向いている方向3マス以内の敵すべてに攻撃力×2' },
   assassin: { adv: 'ninja',  name: '暗殺', ch: '🌑', type: 'active', cd: 10, mp: 4, desc: '隣の敵1体に攻撃力×4。番人・ボスには×2' },
   tempest:  { adv: 'sage',   name: '雷嵐', ch: '🌩️', type: 'active', cd: 12, mp: 5, desc: '周囲3マスの敵すべてに攻撃力×1.5＋1ターン動けなくする' },
-  volley:   { adv: 'ranger', name: '連射', ch: '🏹', type: 'active', cd: 6, mp: 4, desc: '一番近い敵に3回続けて矢を射る' },
+  volley:   { adv: 'ranger', name: '連射', ch: '🏹', type: 'active', cd: 6, mp: 4, desc: '一番近い敵に3回続けて矢を射る（矢を最大3本使う）' },
   revive:   { adv: 'saint',  name: '復活の加護', ch: '🕊️', type: 'passive', desc: '一度だけ、倒れてもHP50%で立ち上がる' },
 };
 const START_SKILL = { warrior: 'sweep', thief: 'dash', mage: 'fireball', hunter: 'snipe', priest: 'prayer' };
@@ -377,7 +380,7 @@ const USES = [
   ['chest', '🧰 宝箱'], ['altar', '⛩️ 呪いの祭壇'], ['spring', '⛲ 灯りの泉'], ['shrine', '🎲 賭けの祠'], ['cage', '🐕 仲間（檻の獣）'], ['secret', '🧱 隠し部屋'],
   ['promote', '⭐ 転職'],
 ];
-const BUY_KINDS = ['potion', 'oil', 'bomb', 'star', 'key', 'mscroll', 'equip'];
+const BUY_KINDS = ['potion', 'oil', 'bomb', 'star', 'key', 'arrow', 'mscroll', 'equip'];
 function track(k) { S.used[k] = (S.used[k] || 0) + 1; }
 // この冒険で使った機能（覚えた技は learn:技 として1回と数える）
 function runUsage() {
@@ -592,7 +595,7 @@ function newFloor(depth) {
   }
   const loot = ['oil'];
   if (depth % 2 === 1) loot.push('potion');
-  const pool = ['potion', 'potion', 'oil', 'sword', 'shield', 'scroll', 'bomb', 'bomb', 'star', 'star', 'gold', 'gold', 'gold', 'mpotion', 'mpotion', 'mscroll', 'mscroll', 'mscroll'];
+  const pool = ['potion', 'potion', 'oil', 'sword', 'shield', 'scroll', 'bomb', 'bomb', 'star', 'star', 'arrow', 'gold', 'gold', 'gold', 'mpotion', 'mpotion', 'mscroll', 'mscroll', 'mscroll'];
   const extra = ri(2, 3);
   for (let i = 0; i < extra + (S.rule === 'treasure' ? 3 : 0); i++) loot.push(pick(pool));
   if (S.rule === 'treasure' || rnd() < 0.4) loot.push('equip');
@@ -690,7 +693,7 @@ function newGame(clsKey = 'warrior', mode = 'normal') {
   S = {
     p: { x: 0, y: 0, vx: 0, vy: 0, hp, maxHp: hp, atk: c.atk + lv('atk'), def: c.def + lv('def'), lv: 1, xp: 0, next: 8,
          oil, maxOil, poison: 0, potions: ch.noPotion ? 0 : c.potions + lv('potion'), bombs: c.bombs + lv('bomb'),
-         stars: (c.stars || 0) + lv('star') * 3, gold: lv('gold') * 15, ward: lv('ward') },
+         stars: (c.stars || 0) + lv('star') * 3, arrows: c.arrows || 0, gold: lv('gold') * 15, ward: lv('ward') },
     // 冒険中に効く強化は始めた時点の値を持たせる（途中でタイトルに戻って買っても、この冒険には効かない）
     upg: { xp: lv('xp'), shard: lv('shard'), lantern: lv('lantern') },
     diff, chal: ch,
@@ -928,6 +931,7 @@ function makeStock(depth) {
     { kind: 'star', price: 20 }, { kind: 'key', price: 35 },
     { kind: 'mscroll', t: 'enhance', price: 70, once: true },
     { kind: 'equip', eq, price: 60 + EQUIPS[eq].min * 8, once: true },
+    { kind: 'arrow', price: 20 },
   ];
 }
 const stockLocked = it => it.kind === 'potion' && chal('noPotion');
@@ -935,6 +939,7 @@ function stockLabel(it) {
   if (it.kind === 'equip') return `${EQUIPS[it.eq].ch} ${EQUIPS[it.eq].name}（${equipDesc(it.eq)}）`;
   if (it.kind === 'mscroll') return `📃 ${MSCROLLS[it.t].name}`;
   if (it.kind === 'star') return '⭐ 投げ星×3';
+  if (it.kind === 'arrow') return `🪶 矢×${ARROW_BUY}`;
   if (it.kind === 'oil') return '🪔 灯油';
   return `${ITEMS[it.kind].ch} ${ITEMS[it.kind].name}`;
 }
@@ -954,6 +959,7 @@ function buy(npc, i) {
     case 'oil': p.oils = (p.oils || 0) + 1; break;
     case 'bomb': p.bombs++; break;
     case 'star': p.stars = (p.stars || 0) + 3; break;
+    case 'arrow': p.arrows = (p.arrows || 0) + ARROW_BUY; break;
     case 'key': p.keys = (p.keys || 0) + 1; break;
     case 'mscroll':
       if (p.bag.length >= BAG_MAX) { p.gold += it.price; log('持ち物袋がいっぱいだ。'); return; }
@@ -1168,6 +1174,7 @@ function pickUp(it) {
       p.bag.push({ kind: it.kind, t: it.t });
       log(`${bagName(it)}を拾った。🎒持ち物袋に入れた。`); break;
     case 'star': p.stars = (p.stars || 0) + 3; log('投げ星を3つ拾った。🎯ボタンで近くの敵に投げられる。'); break;
+    case 'arrow': p.arrows = (p.arrows || 0) + ARROW_PICK; log(`矢を${ARROW_PICK}本拾った。弓を装備していれば🏹ボタンで射られる。`); break;
     case 'oil': p.oils = (p.oils || 0) + 1; log('灯油を拾った。🪔ボタンで好きなときに注ぎ足せる。', 'good'); break;
     case 'sword': p.atk++; log('剣のかけらで武器を鍛えた。攻撃+1', 'good'); break;
     case 'shield': p.def++; log('盾のかけらで守りを固めた。防御+1', 'good'); break;
@@ -1463,10 +1470,11 @@ function useSkill(id) {
     }
     case 'volley': {
       let t = nearestTarget(fireRange());
+      if (!(p.arrows > 0)) { log('矢がない。'); ok = false; break; }
       if (!t) { log('狙える敵が見えない。'); ok = false; break; }
       log('連射！');
-      for (let i = 0; i < 3 && t; i++) {
-        shotFx(p.x, p.y, t.x, t.y, '➶'); playerHit(t, rangedMul(), true);
+      for (let i = 0; i < 3 && t && p.arrows > 0; i++) {
+        p.arrows--; shotFx(p.x, p.y, t.x, t.y, '➶'); playerHit(t, rangedMul(), true);
         if (!S.enemies.includes(t)) t = nearestTarget(fireRange());
       }
       break;
@@ -1617,7 +1625,7 @@ function wander(e) {
 let shots = []; // 飛んでいく矢・投げ星・火の玉の演出
 function shotFx(x0, y0, x1, y1, ch) { shots.push({ x0, y0, x1, y1, ch, t: 0 }); }
 
-// 遠距離攻撃: 弓（何度でも）か投げ星（1つ消費）。見えている一番近い敵を狙う
+// 遠距離攻撃: 弓（矢を1本消費）か投げ星（1つ消費）。見えている一番近い敵を狙う
 function nearestTarget(range) {
   const p = S.p;
   return S.enemies
@@ -1625,16 +1633,18 @@ function nearestTarget(range) {
     .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
 }
 const fireRange = () => 6 + (hasSkill('eagle') ? 2 : 0) + (cls().rangeBonus || 0);
+// 弓を装備していて矢が残っていれば矢を射る（矢がなければ投げ星を投げる）
+const canShoot = () => eqStat('ranged') > 0 && S.p.arrows > 0;
 const rangedMul = () => (cls().rangedMul || 1) * (hasSkill('eagle') ? 1.3 : 1);
 function fire() {
   if (!S || S.over || busy) return;
-  const p = S.p, bow = eqStat('ranged') > 0;
+  const p = S.p, bow = canShoot();
   if (!bow && !(p.stars > 0)) return;
   const t = nearestTarget(fireRange());
   if (!t) { log('狙える敵が見えない。'); return; }
   if (incapacitated()) return;
   track('fire'); shotFx(p.x, p.y, t.x, t.y, bow ? '➶' : '⭐'); sfx('shoot');
-  if (bow) { log(`${MONSTERS[t.kind].name}に矢を放った。`); playerHit(t, rangedMul(), true); }
+  if (bow) { p.arrows--; log(`${MONSTERS[t.kind].name}に矢を放った。（残り${p.arrows}本）`); playerHit(t, rangedMul(), true); }
   else { p.stars--; log(`${MONSTERS[t.kind].name}に投げ星を投げた。`); playerHit(t, 1.6 * rangedMul(), true); }
   if (S.over) { afterTurn(); return; }
   endTurn();
@@ -2021,8 +2031,8 @@ function updateHud() {
   $('mpFill').style.width = `${(p.mp / p.maxMp) * 100}%`;
   $('mpText').textContent = `${p.mp}/${p.maxMp}`;
   renderSkills();
-  const bow = eqStat('ranged') > 0;
-  $('fireBtn').innerHTML = bow ? '🏹 <b>∞</b>' : `🎯 <b>${p.stars || 0}</b>`;
+  const bow = canShoot();
+  $('fireBtn').innerHTML = bow ? `🏹 <b>${p.arrows}</b>` : `🎯 <b>${p.stars || 0}</b>`;
   $('fireBtn').disabled = !bow && !(p.stars > 0);
   $('potionN').textContent = p.potions; $('bombN').textContent = p.bombs; $('oilN').textContent = p.oils || 0;
   $('bagN').textContent = (p.bag || []).length; $('bagBtn').disabled = !(p.bag && p.bag.length);
@@ -2128,7 +2138,8 @@ function showRules(back) {
 <h3>遠距離攻撃</h3>
 <ul><li>🎯ボタン：見えている一番近い敵（6マス以内・壁ごしは不可）を狙う</li>
 <li>⭐ 投げ星：1回で1つ使う。攻撃力×1.6のダメージ（拾うと3つ）</li>
-<li>🏹 狩人の弓を装備すると、🎯が🏹になり何度でも矢を射てる（攻撃力×1）</li>
+<li>🏹 狩人の弓を装備していて<b>矢</b>が残っていると、🎯が🏹になり矢を射る（攻撃力×1、1回に矢1本。ボタンの数字は残りの矢）。矢がなくなると投げ星を投げる</li>
+<li>🪶 矢：狩人は${ARROW_START}本持って出発する。床の矢の束を拾うと${ARROW_PICK}本、商人で${ARROW_BUY}本ずつ買える。弓聖の技「連射」も矢を最大3本使う</li>
 <li>🐸👺 のように離れた場所から撃ってくる敵もいる。灯りの外からは撃ってこない</li></ul>
 <h3>敵</h3>
 <ul>${Object.values(MONSTERS).map(m => `<li>${m.ch} ${m.name}：${monTraits(m) || '特徴なし'}${m.min ? `（B${m.min}F〜）` : ''}</li>`).join('')}</ul>
@@ -2264,6 +2275,7 @@ function resume(saved) {
   if (!S.traps) S.traps = [];
   if (!S.p.eqm) S.p.eqm = emptyMods();
   if (!S.p.bag) S.p.bag = [];
+  if (S.p.arrows === undefined) S.p.arrows = S.p.eq.weapon && EQUIPS[S.p.eq.weapon].ranged ? ARROW_START : 0; // 矢がなかった頃のセーブ
   if (!S.ids) S.ids = initIds();
   if (!S.diff) S.diff = 'normal';
   for (const sl in S.p.eqm) if (S.p.eqm[sl] && S.p.eqm[sl].seals) S.p.eqm[sl].seals = fixSeals(S.p.eqm[sl].seals);

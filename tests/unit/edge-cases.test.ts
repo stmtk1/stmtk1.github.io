@@ -82,8 +82,9 @@ test("一閃は壁で止まり、連射は1体目を倒したら次の敵を狙�
   g.run("S.enemies = []");
   putEnemy(g, "rat", 0, 2, { hp: 1 });
   putEnemy(g, "golem", -2, 0, { hp: 999 });
-  g.run("computeFov(); useSkill('volley')");
+  g.run("S.p.arrows = 10; computeFov(); useSkill('volley')");
   assert.equal(g.run("S.enemies.length"), 1);
+  assert.equal(g.run("S.p.arrows"), 7, "矢を3本使う");
   assert.ok(g.run("S.enemies[0].hp") < 999);
 });
 

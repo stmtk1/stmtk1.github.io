@@ -133,7 +133,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 | `guard` | 構えの残りターン |
 | `revived` | 復活の加護を使ったか |
 | `ward` | 守りの護符の残り回数（古いセーブにはない＝0） |
-| `potions, bombs, stars, oils, keys, gold` | 回復薬・爆弾・投げ星・持ち物の灯油・鍵・金貨 |
+| `potions, bombs, stars, arrows, oils, keys, gold` | 回復薬・爆弾・投げ星・矢・持ち物の灯油・鍵・金貨 |
 | `bag` | 持ち物袋 `{ kind: 'mpotion' \| 'mscroll', t }[]`（最大 `BAG_MAX = 8`） |
 | `skills` / `cd` | 覚えた技のキー / 使う技の残り待ち時間 |
 | `mp` / `maxMp` | 技に使う MP / 最大 MP（古いセーブは `resume()` が補う） |
