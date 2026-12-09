@@ -36,7 +36,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 | `#stats` | 攻撃・防御と状態異常（☠毒 ⚡麻痺 💫混乱 💤睡眠） | `updateHud()` |
 | `#gold` | 💰所持金・🔑鍵・仲間の HP | `updateHud()` |
 | `#menuBtn` | ☰ メニュー | クリックでメニューのオーバーレイ |
-| `#hpFill` `#hpText` / `#oilFill` `#oilText` | HP・灯油のバー | `updateHud()` |
+| `#hpFill` `#hpText` / `#oilFill` `#oilText` / `#mpFill` `#mpText` | HP・灯油・MP のバー | `updateHud()` |
 | `#view` | 迷宮を描く canvas。タッチ・クリックで移動 | `frame()`・入力ハンドラ |
 | `#log` | 直近 3 件のメッセージ | `updateHud()` |
 | `#skills` | 使う技のボタン（待ち時間中は数字・無効） | `renderSkills()` |
@@ -136,6 +136,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 | `potions, bombs, stars, oils, keys, gold` | 回復薬・爆弾・投げ星・持ち物の灯油・鍵・金貨 |
 | `bag` | 持ち物袋 `{ kind: 'mpotion' \| 'mscroll', t }[]`（最大 `BAG_MAX = 8`） |
 | `skills` / `cd` | 覚えた技のキー / 使う技の残り待ち時間 |
+| `mp` / `maxMp` | 技に使う MP / 最大 MP（古いセーブは `resume()` が補う） |
 | `eq` | `{ weapon, armor, charm }`（`EQUIPS` のキーか `null`） |
 | `eqm` | `{ weapon: { plus, cursed, seals }, armor: ..., charm: ... }`（装備中の強化値・呪い・合成の印。`seals` は古いセーブにない） |
 

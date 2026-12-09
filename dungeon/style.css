@@ -21,6 +21,7 @@ html, body {
 .fill { height: 100%; width: 100%; transition: width .2s; }
 .fill.hp { background: linear-gradient(90deg, #d04848, #f07a5a); }
 .fill.oil { background: linear-gradient(90deg, #c9892a, #ffd36e); }
+.fill.mp { background: linear-gradient(90deg, #4a5ad0, #7fa8ff); }
 .num { width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; }
 #stage { flex: 1; position: relative; min-height: 0; }
 #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -64,6 +65,8 @@ html, body {
   display: flex; flex-direction: column; align-items: center; line-height: 1.1;
 }
 #skills button span { font-size: 11px; color: #d8c9a8; margin-top: 2px; white-space: nowrap; }
+#skills button { position: relative; }
+#skills button i.mp { position: absolute; right: 4px; bottom: 2px; font-size: 10px; font-style: normal; color: #9fb8ff; }
 #skills button:disabled { opacity: .45; }
 #skills button:active { background: #4a3a22; }
 .panel ul { padding-left: 1.2em; margin: 4px 0 8px; }
