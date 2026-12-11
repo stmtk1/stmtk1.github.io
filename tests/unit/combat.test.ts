@@ -23,8 +23,8 @@ test('レベルアップで技の選択画面が出て、選ぶと覚える', ()
   assert.match(g.overlayTitle(), /レベル2/);
   const first = g.el('ovButtons').children[0].textContent;
   g.el('ovButtons').children[0].click();
-  assert.equal(g.run('S.p.skills.length'), 2);
-  assert.ok(first.includes(g.run('SKILLS[S.p.skills[1]].name')));
+  assert.equal(g.run('S.p.skills.length'), 3, '初期技・固有技＋選んだ技');
+  assert.ok(first.includes(g.run('SKILLS[S.p.skills[2]].name')));
 });
 
 test('レベルアップで灯油が40増え、満タンでも最大量ごと増える', () => {

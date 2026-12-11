@@ -56,6 +56,7 @@ const ITEMS = {
   key:    { ch: '🔑', name: '宝箱の鍵' },
   mpotion:{ ch: '🧴', name: '謎の薬' },
   mscroll:{ ch: '📃', name: '謎の巻物' },
+  book:   { ch: '📕', name: '秘伝書' },
 };
 
 // 未鑑定アイテム（見た目は冒険ごとにシャッフル。使うか鑑定すると正体がわかる）
@@ -308,6 +309,23 @@ const SKILLS = {
   eagle:    { job: 'hunter',  name: '鷹の目',   ch: '🦅', type: 'passive', desc: '遠距離攻撃の射程+2、ダメージ+30%' },
   prayer:   { job: 'priest',  name: '祈り',     ch: '🙏', type: 'active', cd: 10, mp: 4, desc: 'HPを40%回復し、毒・麻痺・混乱を治す（灯油は使わない）' },
   smite:    { job: 'priest',  name: '破邪',     ch: '⚡', type: 'active', cd: 7, mp: 3, desc: '隣の敵1体に攻撃力×2。番人・ボスには×3' },
+  // 職業ごとの固有技（sig の職業で始めると最初から覚えている。レベルアップの候補には出ない）
+  warcry:   { sig: 'warrior', name: '雄叫び',   ch: '📣', type: 'active', cd: 10, mp: 3, desc: '周囲2マスの敵を1ターン動けなくし、自分は4ターンのあいだ攻撃+2' },
+  smoke:    { sig: 'thief',   name: '煙玉',     ch: '🌫️', type: 'active', cd: 12, mp: 4, desc: '周囲2マスの敵を煙にまき、3ターン動けなくする' },
+  frost:    { sig: 'mage',    name: '氷の槍',   ch: '❄️', type: 'active', cd: 6, mp: 3, desc: '見えている一番近い敵に攻撃力×1.5、2ターン動けなくする' },
+  pin:      { sig: 'hunter',  name: '影縫い',   ch: '📌', type: 'active', cd: 8, mp: 3, desc: '射程内の一番近い敵に攻撃力×遠距離倍率、3ターン動けなくする（矢は使わない）' },
+  bless:    { sig: 'priest',  name: '清めの光', ch: '🌟', type: 'active', cd: 10, mp: 4, desc: '周囲2マスの敵に攻撃力×1（番人・ボスには×2）、HPを最大の15%回復' },
+  // 秘伝書の技（book の職業とその上位ジョブが、床の📕秘伝書を拾うと覚える。レベルアップの候補には出ない）
+  cleave:   { book: 'warrior', name: '兜割り',   ch: '🪓', type: 'active', cd: 8, mp: 4, desc: '隣の敵1体に攻撃力×3' },
+  tough:    { book: 'warrior', name: '不屈',     ch: '🧱', type: 'passive', desc: '最大HP+10' },
+  nimble:   { book: 'thief',   name: '身軽',     ch: '🍃', type: 'passive', desc: '敵の攻撃をかわす確率+10%' },
+  appraise: { book: 'thief',   name: '目利き',   ch: '🧐', type: 'passive', desc: '謎の薬・巻物を拾うと、すぐに正体がわかる' },
+  bolt:     { book: 'mage',    name: '雷撃',     ch: '💥', type: 'active', cd: 7, mp: 4, desc: '見えている敵のうちHPが一番多い敵に攻撃力×2.5' },
+  flow:     { book: 'mage',    name: '魔力循環', ch: '♻️', type: 'passive', desc: 'MPの自然回復が2倍の速さになる（灯油があるとき）' },
+  pierce:   { book: 'hunter',  name: '貫通矢',   ch: '🌠', type: 'active', cd: 8, mp: 4, desc: '向いている方向6マス以内の敵すべてに攻撃力×1.5×遠距離倍率（矢は使わない）' },
+  fletch:   { book: 'hunter',  name: '矢づくり', ch: '🪵', type: 'passive', desc: '階を降りるたびに矢+5' },
+  aegis:    { book: 'priest',  name: '守護の祈り', ch: '🛐', type: 'active', cd: 14, mp: 4, desc: '5ターンのあいだ、受けるダメージが半分になる' },
+  halo:     { book: 'priest',  name: '光輪',     ch: '🔆', type: 'passive', desc: '階を降りるたびにMP+5' },
   // 上位ジョブになると覚える技
   issen:    { adv: 'blademaster', name: '一閃', ch: '💫', type: 'active', cd: 8, mp: 4, desc: '向いている方向3マス以内の敵すべてに攻撃力×2' },
   assassin: { adv: 'ninja',  name: '暗殺', ch: '🌑', type: 'active', cd: 10, mp: 4, desc: '隣の敵1体に攻撃力×4。番人・ボスには×2' },
@@ -316,6 +334,11 @@ const SKILLS = {
   revive:   { adv: 'saint',  name: '復活の加護', ch: '🕊️', type: 'passive', desc: '一度だけ、倒れてもHP50%で立ち上がる' },
 };
 const START_SKILL = { warrior: 'sweep', thief: 'dash', mage: 'fireball', hunter: 'snipe', priest: 'prayer' };
+const SIG_SKILL = Object.fromEntries(Object.keys(SKILLS).filter(k => SKILLS[k].sig).map(k => [SKILLS[k].sig, k]));
+// 最初から覚えている技（初期技＋職業の固有技）
+const startSkills = k => [START_SKILL[k], SIG_SKILL[k]].filter(Boolean);
+// 秘伝書で覚えられる、まだ覚えていない自分の職業の技
+const bookLeft = () => Object.keys(SKILLS).filter(k => SKILLS[k].book && SKILLS[k].book === baseCls() && !S.p.skills.includes(k));
 const hasSkill = id => !!(S && S.p.skills && S.p.skills.includes(id));
 
 // ---------- meta (runs をまたいで残るデータ) ----------
@@ -376,9 +399,9 @@ const USES = [
   ['attack', '⚔️ 近接攻撃'], ['fire', '🏹 遠隔攻撃（弓・投げ星）'], ['skill', '✨ 技を使う'], ['wait', '⏳ その場で待つ'], ['map', '🗺️ 地図を見る'],
   ['potion', '🧪 回復薬'], ['oil', '🪔 予備の灯油'], ['bomb', '💣 爆弾'], ['bag', '🎒 謎の薬・巻物'],
   ['equip', '🛡️ 装備の持ち替え'], ['synth', '🔗 合成'],
-  ['shop', '🧙 商人で買う'], ['identify', '🔍 商人の鑑定'], ['uncurse', '🕯️ 商人の解呪'], ['smith', '⚒️ 商人の鍛冶'],
+  ['shop', '🧙 商人で買う'], ['sell', '💰 商人に売る'], ['identify', '🔍 商人の鑑定'], ['uncurse', '🕯️ 商人の解呪'], ['smith', '⚒️ 商人の鍛冶'],
   ['chest', '🧰 宝箱'], ['altar', '⛩️ 呪いの祭壇'], ['spring', '⛲ 灯りの泉'], ['shrine', '🎲 賭けの祠'], ['cage', '🐕 仲間（檻の獣）'], ['secret', '🧱 隠し部屋'],
-  ['promote', '⭐ 転職'],
+  ['promote', '⭐ 転職'], ['book', '📕 秘伝書'],
 ];
 const BUY_KINDS = ['potion', 'oil', 'bomb', 'star', 'key', 'arrow', 'mscroll', 'equip'];
 function track(k) { S.used[k] = (S.used[k] || 0) + 1; }
@@ -595,7 +618,7 @@ function newFloor(depth) {
   }
   const loot = ['oil'];
   if (depth % 2 === 1) loot.push('potion');
-  const pool = ['potion', 'potion', 'oil', 'sword', 'shield', 'scroll', 'bomb', 'bomb', 'star', 'star', 'arrow', 'gold', 'gold', 'gold', 'mpotion', 'mpotion', 'mscroll', 'mscroll', 'mscroll'];
+  const pool = ['potion', 'potion', 'oil', 'sword', 'shield', 'scroll', 'bomb', 'bomb', 'star', 'star', 'arrow', 'gold', 'gold', 'gold', 'mpotion', 'mpotion', 'mscroll', 'mscroll', 'mscroll', 'book', 'book'];
   const extra = ri(2, 3);
   for (let i = 0; i < extra + (S.rule === 'treasure' ? 3 : 0); i++) loot.push(pick(pool));
   if (S.rule === 'treasure' || rnd() < 0.4) loot.push('equip');
@@ -670,6 +693,8 @@ function newFloor(depth) {
     const h = Math.min(S.p.maxHp - S.p.hp, Math.ceil(S.p.maxHp * cls().floorHeal));
     S.p.hp += h; log(`祈りの力でHPが${h}回復した。`, 'good');
   }
+  if (depth > 1 && hasSkill('fletch')) { S.p.arrows = (S.p.arrows || 0) + 5; log('矢づくり：矢を5本こしらえた。'); }
+  if (depth > 1 && hasSkill('halo') && S.p.mp < S.p.maxMp) { S.p.mp = Math.min(S.p.maxMp, S.p.mp + 5); log('光輪：MPが5回復した。', 'good'); }
   if (depth > 1 && cls().bombPerFloor) { S.p.bombs += cls().bombPerFloor; log('魔力で爆弾をひとつ作り出した。'); }
   if (depth === MAX_FLOOR) log('空気が重い……最深部だ。何かがこちらを見ている。', 'warn');
   else if (isBossFloor(depth)) log(`地下${depth}階。深淵の目が、より大きくなって待ち構えている……`, 'warn');
@@ -700,7 +725,7 @@ function newGame(clsKey = 'warrior', mode = 'normal') {
     cls: clsKey, mode, date: daily ? todayStr() : null, picks: 0,
     depth: 1, turns: 0, kills: 0, logs: [], over: false, won: false, usedPotion: false, used: {},
   };
-  S.p.skills = [START_SKILL[clsKey]]; S.p.cd = {}; S.lastDir = [0, 1];
+  S.p.skills = startSkills(clsKey); S.p.cd = {}; S.lastDir = [0, 1];
   S.p.mp = S.p.maxMp = mpMax(clsKey, 1);
   S.p.eq = { weapon: null, armor: null, charm: null };
   S.p.eqm = emptyMods(); S.p.bag = [];
@@ -854,7 +879,7 @@ function eqStat(k) {
 const emptyMods = () => ({ weapon: { plus: 0, cursed: false }, armor: { plus: 0, cursed: false }, charm: { plus: 0, cursed: false } });
 const eqMod = sl => (S.p.eqm && S.p.eqm[sl]) || { plus: 0, cursed: false };
 const eqPlus = sl => S.p.eq[sl] ? eqMod(sl).plus : 0;
-const pAtk = () => S.p.atk + eqStat('atk') + eqPlus('weapon') + (hasSkill('berserk') && S.p.hp * 2 <= S.p.maxHp ? 3 : 0);
+const pAtk = () => S.p.atk + eqStat('atk') + eqPlus('weapon') + (hasSkill('berserk') && S.p.hp * 2 <= S.p.maxHp ? 3 : 0) + (S.p.rage > 0 ? 2 : 0);
 const pDef = () => S.p.def + eqStat('def') + eqPlus('armor');
 
 function dmgCalc(atk, def) { return Math.max(1, atk - def + ri(-1, 1)); }
@@ -970,6 +995,45 @@ function buy(npc, i) {
   track('shop'); track('buy:' + it.kind);
   unlock('shopper');
 }
+// 商人に売る（買値のおよそ半分。持ち物袋の薬・巻物は鑑定済みなら高く、悪いものは安い）
+const SELL = { potion: 15, oil: 12, bomb: 15, star: 10, key: 17, arrow: 10 };
+const SELL_BAG = { unknown: 10, known: 15, bad: 5 };
+const bagSellPrice = b => !isKnown(b) ? SELL_BAG.unknown : BAG_DEFS[b.kind][b.t].bad ? SELL_BAG.bad : SELL_BAG.known;
+// 売れるもの: [ラベル, 値段, 売れるか]。袋の中身は bag:番号
+function sellList() {
+  const p = S.p;
+  const out = [
+    ['potion', '🧪 回復薬', p.potions > 0], ['oil', '🪔 灯油', p.oils > 0], ['bomb', '💣 爆弾', p.bombs > 0],
+    ['star', '⭐ 投げ星×3', p.stars >= 3], ['key', '🔑 宝箱の鍵', p.keys > 0], ['arrow', `🪶 矢×${ARROW_BUY}`, p.arrows >= ARROW_BUY],
+  ].map(([k, label, ok]) => ({ key: k, label, price: SELL[k], ok }));
+  p.bag.forEach((b, i) => out.push({ key: 'bag:' + i, label: `${ITEMS[b.kind].ch} ${bagName(b)}`, price: bagSellPrice(b), ok: true }));
+  return out;
+}
+function sell(key) {
+  const p = S.p, it = sellList().find(s => s.key === key);
+  if (!it || !it.ok) return false;
+  switch (key) {
+    case 'potion': p.potions--; break;
+    case 'oil': p.oils--; break;
+    case 'bomb': p.bombs--; break;
+    case 'star': p.stars -= 3; break;
+    case 'key': p.keys--; break;
+    case 'arrow': p.arrows -= ARROW_BUY; break;
+    default: p.bag.splice(+key.slice(4), 1);
+  }
+  p.gold = (p.gold || 0) + it.price;
+  log(`${it.label}を${it.price}Gで売った。（所持 ${p.gold}G）`, 'good'); sfx('pick');
+  track('sell'); track('sell:' + key.split(':')[0]);
+  return true;
+}
+function showSell(npc) {
+  const list = sellList();
+  const body = `<p>「何を売ってくれるんだい？ 買値の半分くらいで引き取るよ」</p><p class="center">所持金 <b>${S.p.gold || 0}G</b></p>
+<p style="font-size:12px;color:#b9ad94">謎の薬・巻物は未鑑定${SELL_BAG.unknown}G・鑑定済み${SELL_BAG.known}G（悪いものは${SELL_BAG.bad}G）。装備は売れない。</p>`;
+  const btns = list.map(it => [`${it.label}　+${it.price}G`, () => { sell(it.key); save(); updateHud(); showSell(npc); }, false, !it.ok]);
+  btns.push(['もどる', () => showShop(npc), true]);
+  showOverlay('商人に売る', body, btns);
+}
 function showShop(npc) {
   const p = S.p;
   const body = `<p>「いらっしゃい。灯りの足しになるものはどうだい？」</p><p class="center">所持金 <b>${p.gold || 0}G</b></p>`;
@@ -993,6 +1057,7 @@ function showShop(npc) {
       p.gold -= SHOP_FEE.smith; track('smith'); enhanceSlot(sl); back();
     }]).concat([['やめる', () => showShop(npc)]]));
   }, false, !canSmith.length || g < SHOP_FEE.smith]);
+  btns.push(['💰 売る', () => showSell(npc), false, !sellList().some(it => it.ok)]);
   btns.push(['店を出る', () => { save(); updateHud(); }, true]);
   showOverlay('旅の商人', body, btns);
 }
@@ -1172,7 +1237,9 @@ function pickUp(it) {
     case 'key': p.keys = (p.keys || 0) + 1; log('宝箱の鍵を拾った。'); break;
     case 'mpotion': case 'mscroll':
       p.bag.push({ kind: it.kind, t: it.t });
+      if (hasSkill('appraise') && !isKnown(it)) { const look = bagName(it); identify(it.kind, it.t); log(`目利き：${look}は${bagName(it)}だ。`, 'good'); }
       log(`${bagName(it)}を拾った。🎒持ち物袋に入れた。`); break;
+    case 'book': readBook(); break;
     case 'star': p.stars = (p.stars || 0) + 3; log('投げ星を3つ拾った。🎯ボタンで近くの敵に投げられる。'); break;
     case 'arrow': p.arrows = (p.arrows || 0) + ARROW_PICK; log(`矢を${ARROW_PICK}本拾った。弓を装備していれば🏹ボタンで射られる。`); break;
     case 'oil': p.oils = (p.oils || 0) + 1; log('灯油を拾った。🪔ボタンで好きなときに注ぎ足せる。', 'good'); break;
@@ -1303,7 +1370,8 @@ function endTurn(waited = false) {
   const p = S.p;
   S.turns++;
   if (p.cd) for (const k in p.cd) if (p.cd[k] > 0) p.cd[k]--;
-  if (p.oil > 0 && p.mp < p.maxMp && S.turns % MP_REGEN === 0) p.mp++; // 闇の中では MP も回復しない
+  // 闇の中では MP も回復しない。魔力循環は2倍の速さ
+  if (p.oil > 0 && p.mp < p.maxMp && (S.turns % MP_REGEN === 0 || (hasSkill('flow') && S.turns % MP_REGEN === Math.ceil(MP_REGEN / 2)))) p.mp++;
   if (p.oil > 0) {
     if (!(hasSkill('thrift') || eqStat('oilSave')) || S.turns % 2 === 0) p.oil--;
     if (p.oil === 20) log('灯りが弱くなってきた……', 'warn');
@@ -1314,6 +1382,7 @@ function endTurn(waited = false) {
   if (p.poison > 0 && cls().noPoison) { p.poison = 0; log('祈りの力で毒が消えた。', 'good'); }
   if (p.poison > 0) { p.poison--; hurtPlayer(1, '毒'); }
   if (p.guard > 0 && !--p.guard) log('構えを解いた。');
+  if (p.rage > 0 && !--p.rage) log('雄叫びの勢いが収まった。');
   for (const k of ['para', 'conf', 'sleep']) if (p[k] > 0) { p[k]--; if (!p[k]) log({ para: 'しびれが取れた。', conf: '頭がはっきりした。', sleep: '目が覚めた。' }[k]); }
   if (S.over) return afterTurn();
 
@@ -1479,6 +1548,64 @@ function useSkill(id) {
       }
       break;
     }
+    case 'warcry': {
+      const t = near(2);
+      for (const e of t) { e.stun = Math.max(e.stun || 0, 1); e.awake = true; popup(e.x, e.y, '💫', '#fff'); }
+      p.rage = 4; popup(p.x, p.y, '📣', '#ffb35c');
+      log(`雄叫び！${t.length ? ` ${t.length}体がすくんだ。` : ''} 4ターンのあいだ攻撃+2。`, 'good');
+      break;
+    }
+    case 'smoke': {
+      const t = near(2);
+      if (!t.length) { log('近くに敵がいない。'); ok = false; break; }
+      for (const e of t) { e.stun = Math.max(e.stun || 0, 3); popup(e.x, e.y, '🌫️', '#bbb'); }
+      log(`煙玉！ ${t.length}体が煙にまかれて動けない。`);
+      break;
+    }
+    case 'frost': case 'pin': {
+      const t = id === 'pin' ? nearestTarget(fireRange()) : S.enemies.filter(e => visible(e.x, e.y)).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+      if (!t) { log('狙える敵が見えない。'); ok = false; break; }
+      if (id === 'frost') { log(`氷の槍が${MONSTERS[t.kind].name}を貫いた！`); shotFx(p.x, p.y, t.x, t.y, '❄'); }
+      else { log(`影縫い！ ${MONSTERS[t.kind].name}の影を縫いとめた。`); shotFx(p.x, p.y, t.x, t.y, '➶'); }
+      t.stun = Math.max(t.stun || 0, id === 'frost' ? 2 : 3);
+      playerHit(t, id === 'frost' ? 1.5 : rangedMul(), false);
+      break;
+    }
+    case 'bless': {
+      const t = near(2);
+      const h = Math.min(p.maxHp - p.hp, Math.ceil(p.maxHp * 0.15));
+      if (!t.length && !h) { log('近くに敵がいなくて、HPも減っていない。'); ok = false; break; }
+      log(`清めの光！${t.length ? ` ${t.length}体を照らした。` : ''}`);
+      for (const e of t) if (S.enemies.includes(e)) playerHit(e, MONSTERS[e.kind].boss || MONSTERS[e.kind].mid ? 2 : 1, false);
+      p.hp += h; if (h) popup(p.x, p.y, `+${h}`, '#8fe388');
+      break;
+    }
+    case 'cleave': {
+      const t = near(1).filter(e => Math.abs(e.x - p.x) + Math.abs(e.y - p.y) === 1)[0] || near(1)[0];
+      if (!t) { log('隣に敵がいない。'); ok = false; break; }
+      log('兜割り！'); playerHit(t, 3, true);
+      break;
+    }
+    case 'bolt': {
+      const t = S.enemies.filter(e => visible(e.x, e.y)).sort((a, b) => b.hp - a.hp)[0];
+      if (!t) { log('狙える敵が見えない。'); ok = false; break; }
+      explosion = { x: t.x, y: t.y, t: 0.2 };
+      log(`雷撃が${MONSTERS[t.kind].name}を打った！`); playerHit(t, 2.5, false);
+      break;
+    }
+    case 'pierce': {
+      const [dx, dy] = S.lastDir || [0, 1];
+      const t = [];
+      for (let i = 1; i <= 6; i++) { const e = enemyAt(p.x + dx * i, p.y + dy * i); if (e) t.push(e); else if (!walkable(p.x + dx * i, p.y + dy * i)) break; }
+      if (!t.length) { log('その方向に敵がいない。'); ok = false; break; }
+      shotFx(p.x, p.y, t[t.length - 1].x, t[t.length - 1].y, '➶');
+      log(`貫通矢！ ${t.length}体を射抜いた。`);
+      for (const e of t) if (S.enemies.includes(e)) playerHit(e, 1.5 * rangedMul(), true);
+      break;
+    }
+    case 'aegis':
+      p.guard = Math.max(p.guard || 0, 5); popup(p.x, p.y, '🛐', '#9ad'); log('守護の祈り！ 5ターンのあいだ受けるダメージが半分になる。', 'good');
+      break;
     case 'quake': {
       const t = near(2);
       if (!t.length) { log('近くに敵がいない。'); ok = false; break; }
@@ -1502,12 +1629,23 @@ function learnSkill(id) {
   p.skills.push(id);
   if (id === 'iron') p.def += 2;
   if (id === 'might') p.atk += 2;
+  if (id === 'tough') { p.maxHp += 10; p.hp += 10; }
   log(`技「${sk.name}」を覚えた！`, 'good');
   if (p.skills.length >= 5) unlock('skills5');
 }
 
+// 📕 秘伝書：自分の職業（上位ジョブなら元の職業）の秘伝の技を1つ覚える。全部覚えていたらMPが全回復する
+function readBook() {
+  const p = S.p, left = bookLeft();
+  track('book');
+  if (!left.length) { p.mp = p.maxMp; log('秘伝書を読んだが、もう知っている技ばかりだ。気持ちが澄んでMPが全回復した。', 'good'); return; }
+  const id = pick(left);
+  log('📕 秘伝書を拾った！');
+  learnSkill(id);
+}
+
 function skillChoices() {
-  const left = Object.keys(SKILLS).filter(k => !S.p.skills.includes(k) && !SKILLS[k].adv && (!SKILLS[k].job || SKILLS[k].job === baseCls()));
+  const left = Object.keys(SKILLS).filter(k => !S.p.skills.includes(k) && !SKILLS[k].adv && !SKILLS[k].sig && !SKILLS[k].book && (!SKILLS[k].job || SKILLS[k].job === baseCls()));
   const out = [];
   while (out.length < 3 && left.length) out.push(left.splice(Math.floor(Math.random() * left.length), 1)[0]);
   return out;
@@ -1653,7 +1791,7 @@ function fire() {
 function enemyAttack(e, ranged) {
   const m = MONSTERS[e.kind], p = S.p;
   if (ranged) { shotFx(e.x, e.y, p.x, p.y, m.poison ? '🟢' : '🔥'); sfx('shoot'); }
-  if (rnd() < (cls().dodge || 0.1) + eqStat('dodge')) { log(`${m.name}の攻撃をかわした。`); popup(p.x, p.y, 'miss', '#aaa'); sfx('miss'); return; }
+  if (rnd() < (cls().dodge || 0.1) + eqStat('dodge') + (hasSkill('nimble') ? 0.1 : 0)) { log(`${m.name}の攻撃をかわした。`); popup(p.x, p.y, 'miss', '#aaa'); sfx('miss'); return; }
   const d = dmgCalc(e.atk - (ranged ? 1 : 0), pDef());
   if (!ranged) bump(e, Math.sign(p.x - e.x), Math.sign(p.y - e.y));
   log(ranged ? `${m.name}が${m.poison ? '毒液' : '火の玉'}を吐いた！ ${d}のダメージ。` : `${m.name}の攻撃！ ${d}のダメージ。`, 'bad');
@@ -2097,8 +2235,8 @@ function monTraits(m) {
 }
 
 function showRules(back) {
-  const skLi = s => `<li>${s.ch} <b>${s.name}</b>（${skType(s)}）：${s.desc}</li>`;
-  const sk = t => Object.values(SKILLS).filter(s => s.type === t && !s.job && !s.adv).map(s => `<li>${s.ch} <b>${s.name}</b>${s.cd ? `（MP${s.mp}・${s.cd}ターンごと）` : ''}：${s.desc}</li>`).join('');
+  const skLi = s => `<li>${s.sig ? '【固有技】' : ''}${s.ch} <b>${s.name}</b>（${skType(s)}）：${s.desc}</li>`;
+  const sk = t => Object.values(SKILLS).filter(s => s.type === t && !s.job && !s.adv && !s.sig && !s.book).map(s => `<li>${s.ch} <b>${s.name}</b>${s.cd ? `（MP${s.mp}・${s.cd}ターンごと）` : ''}：${s.desc}</li>`).join('');
   const eqs = slot => Object.values(EQUIPS).filter(e => e.slot === slot).map(e => `<li>${e.ch} ${e.name}：${equipDesc(Object.keys(EQUIPS).find(k => EQUIPS[k] === e))}（B${e.min}F〜）</li>`).join('');
   const body = `
 <h3>目的</h3>
@@ -2117,7 +2255,7 @@ function showRules(back) {
 <li>一度通った場所とその周りは、灯りの外でも明るく残る</li></ul>
 <h3>戦闘</h3>
 <ul><li>ダメージ＝攻撃−相手の防御±1（最低1）</li>
-<li>敵の攻撃は10%でかわせる（盗賊25%、影の外套+15%）</li>
+<li>敵の攻撃は10%でかわせる（盗賊25%、影の外套+15%、盗賊の秘伝の技「身軽」+10%）</li>
 <li>毒：毎ターン1ダメージ（回復薬・癒しの灯で治る）</li>
 <li>敵は灯りの中に入るか近づくと目を覚まし、追いかけてくる。20ターンごとに見えない場所で1体湧く</li></ul>
 <h3>レベルアップと技</h3>
@@ -2150,7 +2288,8 @@ function showRules(back) {
 <li>📜 地図の巻物：その階の地図がわかる</li>
 <li>🗡️ 剣のかけら：攻撃+1　🛡️ 盾のかけら：防御+1</li>
 <li>⭐ 投げ星：🎯ボタンで投げる（上の「遠距離攻撃」参照）</li>
-<li>🧴 謎の薬・📃 謎の巻物：🎒持ち物袋に入る（下の「持ち物袋と未鑑定アイテム」参照）</li></ul>
+<li>🧴 謎の薬・📃 謎の巻物：🎒持ち物袋に入る（下の「持ち物袋と未鑑定アイテム」参照）</li>
+<li>📕 秘伝書：拾うとすぐに、<b>自分の職業の秘伝の技</b>を1つ覚える（下の「ジョブ専用の技」参照）。全部覚えていたらMPが全回復する</li></ul>
 <h3>持ち物袋と未鑑定アイテム</h3>
 <ul><li>🧴薬と📃巻物は拾うと<b>🎒持ち物袋</b>に入る（最大${BAG_MAX}個）。画面下の🎒ボタンで開き、選んで使う（1ターン）か捨てる</li>
 <li>最初は「赤い薬」「「ラヌ」の巻物」のように<b>見た目の名前</b>しかわからない。見た目と正体の組み合わせは<b>冒険ごとに変わる</b></li>
@@ -2180,7 +2319,8 @@ function showRules(back) {
 <ul><li>💰 金貨は床の金貨袋や、敵を倒したとき（35%）に手に入る。冒険が終わると消える</li>
 <li>🧙 旅の商人はB3F・B7F・B11F…（4階ごと）にいる。ぶつかると店が開く（ターンは進まない）</li>
 <li>品物：回復薬30G・灯油25G・爆弾30G・投げ星×3 20G・鍵35G・強化の巻物70G（1つ）・その階限りの装備品1つ</li>
-<li>サービス：🔍鑑定${SHOP_FEE.identify}G・🕯️解呪${SHOP_FEE.uncurse}G・⚒️鍛冶${SHOP_FEE.smith}G（どれも何度でも）</li></ul>
+<li>サービス：🔍鑑定${SHOP_FEE.identify}G・🕯️解呪${SHOP_FEE.uncurse}G・⚒️鍛冶${SHOP_FEE.smith}G（どれも何度でも）</li>
+<li>💰 売る：持ち物を買値の半分くらいで売れる（回復薬${SELL.potion}G・灯油${SELL.oil}G・爆弾${SELL.bomb}G・投げ星×3 ${SELL.star}G・鍵${SELL.key}G・矢×${ARROW_BUY} ${SELL.arrow}G）。🎒の薬・巻物は未鑑定${SELL_BAG.unknown}G・鑑定済み${SELL_BAG.known}G・悪いもの${SELL_BAG.bad}G。装備は売れない</li></ul>
 <h3>宝箱・イベント・仲間</h3>
 <ul>${Object.values(NPCS).filter(n => n.ch !== '🧙').map(n => `<li>${n.ch} ${n.name}：${n.desc}</li>`).join('')}
 <li>🔑 鍵は宝箱のある階に落ちていることが多い。商人からも買える</li>
@@ -2199,14 +2339,17 @@ ${Object.values(TRAPS).map(t => `<li>${t.ch} ${t.name}：${t.desc}</li>`).join('
 <li>番人・ボスの階には階段がなく、倒すとその場所に階段が現れ、装備品を落とす</li>
 <li>B${MAX_FLOOR}Fの深淵の目を倒すと踏破。深層（B11F〜）では新しい敵が現れ、深いほど敵が強くなり続ける</li></ul>
 <h3>職業</h3>
-<ul>${BASE_CLASSES.map(k => { const c = CLASSES[k]; return `<li>${c.ch} <b>${c.name}</b>（HP${c.hp} 攻${c.atk} 防${c.def} 灯${c.oil}）：${c.desc} 初期技は${SKILLS[START_SKILL[k]].name}</li>`; }).join('')}</ul>
+<ul>${BASE_CLASSES.map(k => { const c = CLASSES[k]; return `<li>${c.ch} <b>${c.name}</b>（HP${c.hp} 攻${c.atk} 防${c.def} 灯${c.oil}）：${c.desc} 初期技は${SKILLS[START_SKILL[k]].name}、固有技は${SKILLS[SIG_SKILL[k]].ch}${SKILLS[SIG_SKILL[k]].name}</li>`; }).join('')}</ul>
 <h3>上位ジョブ（転職）</h3>
 <ul><li><b>Lv${PROMO_LV}</b>になると、その職業の上位ジョブに<b>転職</b>できる（技を選んだあとに案内が出る。「あとで」を選んでも、メニューの「⭐ 転職する」からいつでもできる）</li>
 <li>転職すると最大HP・攻撃・防御が上がり、上位ジョブだけの技を覚える。それまでに覚えた技・ジョブ専用の技はそのまま使える</li>
 ${BASE_CLASSES.map(k => { const c = CLASSES[ADV_OF[k]], s = SKILLS[c.skill]; return `<li>${CLASSES[k].ch}${CLASSES[k].name} → ${c.ch} <b>${c.name}</b>：${c.desc}<br>${s.ch} <b>${s.name}</b>（${skType(s)}）：${s.desc}</li>`; }).join('')}</ul>
 <h3>ジョブ専用の技</h3>
-<p>レベルアップで選ぶ技の候補には、自分の職業（上位ジョブなら元の職業）専用の技も混ざる。</p>
-${BASE_CLASSES.map(k => `<p><b>${CLASSES[k].ch} ${CLASSES[k].name}</b></p><ul>${Object.values(SKILLS).filter(s => s.job === k).map(skLi).join('')}</ul>`).join('')}
+<p>職業ごとに3種類の専用の技がある。上位ジョブになっても、元の職業の専用の技はそのまま使える・覚えられる。</p>
+<ul><li><b>固有技</b>：その職業で始めると、初期技といっしょに最初から覚えている</li>
+<li><b>レベルアップ</b>：レベルアップで選ぶ技の候補に、自分の職業（上位ジョブなら元の職業）の技も混ざる</li>
+<li><b>秘伝の技</b>：床に落ちている📕秘伝書を拾うと、自分の職業の秘伝の技からまだ覚えていないものを1つ覚える（レベルアップの候補には出ない）</li></ul>
+${BASE_CLASSES.map(k => { const of = f => Object.values(SKILLS).filter(f).map(skLi).join(''); return `<p><b>${CLASSES[k].ch} ${CLASSES[k].name}</b></p><ul>${of(s => s.sig === k)}${of(s => s.job === k)}</ul><p>📕 秘伝の技</p><ul>${of(s => s.book === k)}</ul>`; }).join('')}
 <h3>灯りの欠片と強化</h3>
 <ul><li>冒険が終わると「到達階×2＋撃破数（＋踏破で30）」の欠片がもらえる。実績1つにつき+10</li>
 <li>タイトルの「✨ 強化」で欠片を使って強化する。強化はすべての冒険（今日の迷宮も）に効く。次の冒険から効き、遊んでいる途中の冒険には効かない</li></ul>
@@ -2268,6 +2411,9 @@ function resume(saved) {
   rngState = typeof S.rng === 'number' ? S.rng : (Math.random() * 4294967296) >>> 0;
   if (!S.mode) S.mode = 'normal';
   if (!S.p.skills) S.p.skills = CLASSES[S.cls] ? [START_SKILL[S.cls]] : [];
+  // 固有技がなかった頃のセーブにも、元の職業の固有技を足す
+  const sig = CLASSES[S.cls] && SIG_SKILL[baseCls()];
+  if (sig && !S.p.skills.includes(sig)) S.p.skills.push(sig);
   if (!S.p.cd) S.p.cd = {};
   if (S.p.maxMp === undefined) S.p.mp = S.p.maxMp = mpMax(baseCls(), S.p.lv); // MP がない古いセーブは満タンで始める
   if (!S.lastDir) S.lastDir = [0, 1];

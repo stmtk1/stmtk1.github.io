@@ -20,11 +20,11 @@ test("職業選択には基本の5職業だけが並び、上位ジョブは選�
   for (const name of ["剣聖", "忍", "賢者", "弓聖", "聖者"]) assert.ok(!labels.some((l) => l.includes(name)), name);
 });
 
-test("狩人は狩人の弓を装備し、投げ星6個と狙撃を持って出発する", () => {
+test("狩人は狩人の弓を装備し、投げ星6個と狙撃・影縫いを持って出発する", () => {
   const g = start({ cls: "hunter" });
   assert.equal(g.run("S.p.eq.weapon"), "bow");
   assert.equal(g.run("S.p.stars"), 6);
-  assert.deepEqual(g.run("S.p.skills"), ["snipe"]);
+  assert.deepEqual(g.run("S.p.skills"), ["snipe", "pin"]);
   g.run("updateHud()");
   assert.equal(g.el("fireBtn").innerHTML.includes("🏹"), true, "弓なので🎯が🏹になる");
 });
@@ -38,9 +38,9 @@ test("狩人の遠距離攻撃は1.3倍のダメージ", () => {
   assert.equal(g.run("99 - S.enemies[0].hp"), Math.round(base * 1.3));
 });
 
-test("僧侶は祈りを持ち、階を降りるとHPが30%回復し、毒を受けない", () => {
+test("僧侶は祈りと清めの光を持ち、階を降りるとHPが30%回復し、毒を受けない", () => {
   const g = start({ cls: "priest" });
-  assert.deepEqual(g.run("S.p.skills"), ["prayer"]);
+  assert.deepEqual(g.run("S.p.skills"), ["prayer", "bless"]);
   g.run("S.p.hp = 5; newFloor(2)");
   assert.equal(g.run("S.p.hp"), 5 + Math.ceil(g.run("S.p.maxHp") * 0.3));
   g.run("S.p.poison = 5; waitTurn()");

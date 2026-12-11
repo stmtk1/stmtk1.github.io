@@ -56,6 +56,7 @@ pnpm test:e2e -g "商人"
 - `balance.test.ts` … バランス計測のボット（人間らしいボット human の場面ごとの判断を含む）と集計、置き物が通り道をふさがないこと
 - `usage.test.ts` … 機能の使用記録と、使った・使わなかった冒険の踏破率の比較
 - `upgrades.test.ts` … 永続強化の上限・費用・新しい強化の効果
+- `sell-books.test.ts` … 商人に売る・職業の固有技・📕秘伝書と秘伝の技
 
 ### E2E テスト（`tests/e2e/`、Playwright）
 
@@ -69,6 +70,7 @@ pnpm test:e2e -g "商人"
 - タイトルの各画面・永続強化・設定の保存・今日の迷宮・ゲームオーバー・階段（`screens.spec.ts`）
 - 合成・難易度と縛り・統計画面・機能ごとの踏破率・メニューの折りたたみ（`features.spec.ts`）
 - 強化画面の全項目が押せること・新しい強化が次の冒険に効くこと（`upgrades.spec.ts`）
+- 商人に売る・固有技のボタン・📕秘伝書と、技が増えても技ボタンがはみ出さないこと（`skills-shop.spec.ts`）
 - 主要画面のスクリーンショットを `test-results/screenshots/<画面サイズ>/` に保存
 
 `playwright install` を使わず手元の Chromium で動かしたいときは、`PLAYWRIGHT_CHROMIUM_PATH=/path/to/chrome pnpm test:e2e` のように指定します。
