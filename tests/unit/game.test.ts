@@ -10,12 +10,12 @@ test('起動するとタイトル画面が出る', () => {
   assert.equal(g.overlayTitle(), '灯火の迷宮');
 });
 
-test('職業ごとに初期ステータスと初期技が違う', () => {
-  for (const [cls, skill] of [['warrior', 'sweep'], ['thief', 'dash'], ['mage', 'fireball']]) {
+test('職業ごとに初期ステータスと初期技・固有技が違う', () => {
+  for (const [cls, skill, sig] of [['warrior', 'sweep', 'warcry'], ['thief', 'dash', 'smoke'], ['mage', 'fireball', 'frost']]) {
     const g = start({ cls });
     const c = g.run(`CLASSES[${JSON.stringify(cls)}]`);
     assert.equal(g.run('S.p.maxHp'), c.hp);
-    assert.deepEqual(g.run('S.p.skills'), [skill]);
+    assert.deepEqual(g.run('S.p.skills'), [skill, sig]);
     assert.equal(g.run('S.depth'), 1);
   }
 });

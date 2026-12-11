@@ -130,7 +130,8 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 | `lv, xp, next` | レベル・経験値・次のレベルまで |
 | `oil, maxOil` | 灯油の残りと最大量 |
 | `poison, para, conf, sleep` | 状態異常の残りターン |
-| `guard` | 構えの残りターン |
+| `guard` | 構え・守護の祈りの残りターン |
+| `rage` | 雄叫び（攻撃+2）の残りターン（古いセーブにはない＝0） |
 | `revived` | 復活の加護を使ったか |
 | `ward` | 守りの護符の残り回数（古いセーブにはない＝0） |
 | `potions, bombs, stars, arrows, oils, keys, gold` | 回復薬・爆弾・投げ星・矢・持ち物の灯油・鍵・金貨 |
@@ -142,7 +143,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 
 ### 古いセーブとの互換
 
-`resume(saved)` が足りないフィールドを補います（`mode`、`p.skills`、`p.cd`、`lastDir`、`p.eq`、`traps`、`p.eqm`、`p.bag`、`ids`、旧版で踏破済みのときの階段）。**`S` に新しいフィールドを足したら、ここに既定値を足し、テスト（`tests/unit/game.test.ts` / `equipment.test.ts` の「古い…セーブ」）を追加してください。** 読み出し側でも `(p.gold || 0)` のように未定義に強い書き方をしている箇所が多いです。
+`resume(saved)` が足りないフィールドを補います（`mode`、`p.skills`（固有技がなければ元の職業の固有技を足す）、`p.cd`、`lastDir`、`p.eq`、`traps`、`p.eqm`、`p.bag`、`ids`、旧版で踏破済みのときの階段）。**`S` に新しいフィールドを足したら、ここに既定値を足し、テスト（`tests/unit/game.test.ts` / `equipment.test.ts` の「古い…セーブ」）を追加してください。** 読み出し側でも `(p.gold || 0)` のように未定義に強い書き方をしている箇所が多いです。
 
 ## メタデータ `META`（冒険をまたいで残る）
 

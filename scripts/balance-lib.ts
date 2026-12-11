@@ -281,6 +281,10 @@ globalThis.__humanBot = function (maxSteps, seed) {
         const line3 = inLine(3), line4 = inLine(4);
         const want = [
           ['guard', (adj.some(big) || adj.length >= 2) && danger >= p.hp * 0.25],
+          ['aegis', (adj.some(big) || adj.length >= 2) && danger >= p.hp * 0.25 && !(p.guard > 0)],
+          ['smoke', S.enemies.filter(e => cheb(e, p) <= 2 && !(e.stun > 0)).length >= 2 || (hpr < 0.5 && adj.length > 0)],
+          ['warcry', adj.length >= 2 || !!tAdj],
+          ['bless', S.enemies.filter(e => cheb(e, p) <= 2).length >= 2 || (hpr < 0.6 && adj.length > 0)],
           ['sweep', r1.length >= 2],
           ['tempest', S.enemies.filter(e => cheb(e, p) <= 3).length >= 2 || (bossNear && S.enemies.some(e => big(e) && cheb(e, p) <= 3))],
           ['quake', S.enemies.filter(e => cheb(e, p) <= 2).length >= 2],
@@ -289,6 +293,10 @@ globalThis.__humanBot = function (maxSteps, seed) {
           ['issen', line3.length >= 2 || line3.some(tough)],
           ['assassin', !!tAdj], ['smite', !!tAdj],
           ['volley', p.arrows >= 3 && !!nearestTarget(fireRange()) && tough(nearestTarget(fireRange()))],
+          ['cleave', !!tAdj],
+          ['pierce', inLine(6).length >= 2 || inLine(6).some(tough)],
+          ['pin', !!nearestTarget(fireRange()) && tough(nearestTarget(fireRange()))],
+          ['bolt', tough(nearest) || bossNear], ['frost', tough(nearest)],
           ['snipe', tough(nearest)], ['fireball', tough(nearest)],
           ['dash', !adj.length && line4.some(tough)],
         ];

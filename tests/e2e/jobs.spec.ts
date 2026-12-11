@@ -15,11 +15,12 @@ test("職業選択に5つの職業が並び、どれも押せる位置にある"
   await expect(overlayButton(page, "剣聖")).toHaveCount(0);
 });
 
-for (const [name, skill] of [["狩人", "狙撃"], ["僧侶", "祈り"]]) {
-  test(`${name}で始めると初期技「${skill}」のボタンが出る`, async ({ page }) => {
+for (const [name, skill, sig] of [["狩人", "狙撃", "影縫い"], ["僧侶", "祈り", "清めの光"]]) {
+  test(`${name}で始めると初期技「${skill}」と固有技「${sig}」のボタンが出る`, async ({ page }) => {
     await startAdventure(page, name);
-    await expect(page.locator("#skills button")).toHaveCount(1);
-    await expect(page.locator("#skills button")).toContainText(skill);
+    await expect(page.locator("#skills button")).toHaveCount(2);
+    await expect(page.locator("#skills button").nth(0)).toContainText(skill);
+    await expect(page.locator("#skills button").nth(1)).toContainText(sig);
   });
 }
 

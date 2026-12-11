@@ -111,7 +111,7 @@ test("技ボタンは使う技だけ表示され、押すと使える", () => {
   const g = start();
   g.run("learnSkill('vampire'); updateHud()");
   const box = g.el("skills");
-  assert.equal(box.children.length, 1, "常に効く技はボタンにならない");
+  assert.equal(box.children.length, 2, "常に効く技はボタンにならない（薙ぎ払いと雄叫び）");
   putEnemy(g, "golem", 1, 0, { hp: 99 });
   box.children[0].click();
   assert.ok(g.run("S.p.cd.sweep") > 0);
