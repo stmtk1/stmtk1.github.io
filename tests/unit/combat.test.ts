@@ -14,17 +14,14 @@ test('敵に向かって進むと攻撃し、倒すと経験値が入る', () =>
   assert.equal(g.run('S.p.xp'), 2);
 });
 
-test('レベルアップで技の選択画面が出て、選ぶと覚える', () => {
+test('レベルアップしても技は覚えず、技の選択画面も出ない', () => {
   const g = start();
   g.run('gainXp(8); afterTurn();');
   assert.equal(g.run('S.p.lv'), 2);
-  assert.equal(g.run('S.picks'), 1);
+  assert.equal(g.run('S.picks'), 0);
   g.flushTimers();
-  assert.match(g.overlayTitle(), /レベル2/);
-  const first = g.el('ovButtons').children[0].textContent;
-  g.el('ovButtons').children[0].click();
-  assert.equal(g.run('S.p.skills.length'), 3, '初期技・固有技＋選んだ技');
-  assert.ok(first.includes(g.run('SKILLS[S.p.skills[2]].name')));
+  assert.equal(g.run('busy'), false, '画面は出ない');
+  assert.deepEqual(g.run('S.p.skills'), []);
 });
 
 test('レベルアップで灯油が40増え、満タンでも最大量ごと増える', () => {
@@ -45,7 +42,7 @@ test('剛力・鉄壁は覚えた時点で攻撃・防御が上がる', () => {
 });
 
 test('薙ぎ払いは周囲の敵すべてに当たり、再使用まで待ちが入る', () => {
-  const g = start();
+  const g = start({ skills: ['sweep'] });
   for (const [dx, dy] of [[1, 0], [-1, 0], [1, 1]]) {
     const [x, y] = floorAt(g, dx, dy);
     g.run(`S.enemies.push(Object.assign(makeMonster('rat', ${x}, ${y}, 1), { hp: 1 }))`);

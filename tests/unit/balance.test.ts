@@ -51,7 +51,8 @@ test("集計は踏破率・到達階の分布・倒された原因を割合で�
 test("ボットの結果には使った機能が入り、使った冒険と使わなかった冒険の踏破率を差の大きい順に表にできる", () => {
   const rs = playConfig({ cls: "warrior", diff: "normal", chal: "" }, { ...opts, runs: 1 });
   assert.ok(rs[0].used.attack > 0, "近接攻撃を数えている");
-  assert.equal(rs[0].used["learn:sweep"], 1, "最初の技を覚えた冒険として数える");
+  assert.ok(rs[0].used.stone >= 1, "修行の石碑で技を覚えている");
+  assert.ok(Object.keys(rs[0].used).some((k) => k.startsWith("learn:")), "石碑で覚えた技を覚えた冒険として数える");
   const base = { cls: "warrior", diff: "normal", chal: "", lv: 3, kills: 5, usedPotion: false, promoted: false, maxEnemies: 4, depth: 5, turns: 100, cause: "闇", oilOut: false, darkTurns: 0 };
   const sample: RunResult[] = [
     { ...base, won: true, used: { synth: 2, potion: 1 } },

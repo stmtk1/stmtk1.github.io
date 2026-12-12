@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { fixRnd, floorAt, putEnemy, start } from "./support.ts";
 
 test("突進：最後に動いた方向へ進み、ぶつかった敵に2倍ダメージ", () => {
-  const g = start({ cls: "thief" });
+  const g = start({ cls: "thief", skills: ["dash"] });
   fixRnd(g, 0.5);
   for (const dx of [1, 2]) floorAt(g, dx, 0);
   putEnemy(g, "golem", 3, 0, { hp: 99, def: 0 });
@@ -25,7 +25,7 @@ test("突進：壁に向かっては使えず、ターンも待ち時間も消�
 });
 
 test("火の玉：見えている一番近い敵に2倍ダメージ", () => {
-  const g = start({ cls: "mage" });
+  const g = start({ cls: "mage", skills: ["fireball"] });
   fixRnd(g, 0.5);
   putEnemy(g, "golem", 2, 0, { hp: 99, def: 0 });
   putEnemy(g, "golem", -3, 0, { hp: 99, def: 0 });
@@ -108,7 +108,7 @@ test("夜目：照らせる範囲が1マス広がる", () => {
 });
 
 test("技ボタンは使う技だけ表示され、押すと使える", () => {
-  const g = start();
+  const g = start({ skills: ["sweep", "warcry"] });
   g.run("learnSkill('vampire'); updateHud()");
   const box = g.el("skills");
   assert.equal(box.children.length, 2, "常に効く技はボタンにならない（薙ぎ払いと雄叫び）");
@@ -123,4 +123,15 @@ test("技の候補は覚えていない技から3つ", () => {
   assert.equal(c.length, 3);
   assert.equal(new Set(c).size, 3);
   assert.ok(!c.includes("sweep"));
+});
+
+test("狙撃・氷の槍は、見えている敵が何体いても一番近い敵を狙う", () => {
+  for (const k of ["snipe", "frost"]) {
+    const g = start({ cls: k === "snipe" ? "hunter" : "mage", skills: [k] });
+    putEnemy(g, "golem", 3, 0, { hp: 99, def: 0 });
+    putEnemy(g, "golem", -2, 0, { hp: 99, def: 0 });
+    putEnemy(g, "golem", 0, 4, { hp: 99, def: 0 });
+    g.run(`computeFov(); useSkill('${k}')`);
+    assert.deepEqual(g.run("S.enemies.map(e => e.hp < 99)"), [false, true, false], k);
+  }
 });

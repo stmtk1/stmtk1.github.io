@@ -20,11 +20,11 @@ test("職業選択には基本の5職業だけが並び、上位ジョブは選�
   for (const name of ["剣聖", "忍", "賢者", "弓聖", "聖者"]) assert.ok(!labels.some((l) => l.includes(name)), name);
 });
 
-test("狩人は狩人の弓を装備し、投げ星6個と狙撃・影縫いを持って出発する", () => {
+test("狩人は狩人の弓を装備し、投げ星6個を持ち、技は覚えずに出発する", () => {
   const g = start({ cls: "hunter" });
   assert.equal(g.run("S.p.eq.weapon"), "bow");
   assert.equal(g.run("S.p.stars"), 6);
-  assert.deepEqual(g.run("S.p.skills"), ["snipe", "pin"]);
+  assert.deepEqual(g.run("S.p.skills"), []);
   g.run("updateHud()");
   assert.equal(g.el("fireBtn").innerHTML.includes("🏹"), true, "弓なので🎯が🏹になる");
 });
@@ -38,24 +38,24 @@ test("狩人の遠距離攻撃は1.3倍のダメージ", () => {
   assert.equal(g.run("99 - S.enemies[0].hp"), Math.round(base * 1.3));
 });
 
-test("僧侶は祈りと清めの光を持ち、階を降りるとHPが30%回復し、毒を受けない", () => {
+test("僧侶は技を覚えずに始まり、階を降りるとHPが30%回復し、毒を受けない", () => {
   const g = start({ cls: "priest" });
-  assert.deepEqual(g.run("S.p.skills"), ["prayer", "bless"]);
+  assert.deepEqual(g.run("S.p.skills"), []);
   g.run("S.p.hp = 5; newFloor(2)");
   assert.equal(g.run("S.p.hp"), 5 + Math.ceil(g.run("S.p.maxHp") * 0.3));
   g.run("S.p.poison = 5; waitTurn()");
   assert.equal(g.run("S.p.poison"), 0);
 });
 
-test("どの職業もレベルアップの候補に自分の職業専用の技だけが出る", () => {
+test("どの職業も修行の石碑の候補に、職業の技は自分の職業の固有技・専用技だけが出る", () => {
   for (const cls of BASES) {
     const g = start({ cls });
     const offered = new Set<string>();
     for (let i = 0; i < 60; i++) for (const k of g.run("skillChoices()")) offered.add(k);
-    const jobs = g.run("Object.fromEntries(Object.entries(SKILLS).map(([k, s]) => [k, s.job || (s.adv ? 'adv' : '')]))");
+    const jobs = g.run("Object.fromEntries(Object.entries(SKILLS).map(([k, s]) => [k, s.job || s.sig || (s.adv ? 'adv' : s.book ? 'book' : '')]))");
     for (const k of offered) assert.ok(jobs[k] === "" || jobs[k] === cls, `${cls} に ${k}`);
     const own = Object.keys(jobs).filter((k) => jobs[k] === cls);
-    assert.equal(own.length, 2, `${cls} の専用技は2つ`);
+    assert.equal(own.length, 3, `${cls} の固有技・専用技は3つ`);
     const known: string[] = g.run("S.p.skills");
     for (const k of own) assert.ok(offered.has(k) || known.includes(k), `${cls} に ${k} が出ない`);
     for (const k of known) assert.ok(!offered.has(k), "覚えている技は出ない");
@@ -129,7 +129,7 @@ test("流星：見えている敵すべてに当たる", () => {
 });
 
 test("魔力の泉：使う技の待ち時間が2短くなる", () => {
-  const g = start();
+  const g = start({ skills: ["sweep"] });
   putEnemy(g, "golem", 1, 0, { hp: 99 });
   g.run("useSkill('sweep')");
   const normal = g.run("S.p.cd.sweep");
@@ -138,7 +138,7 @@ test("魔力の泉：使う技の待ち時間が2短くなる", () => {
 });
 
 test("狙撃：射程外の遠い敵でも、見えていれば2.5倍で撃てる", () => {
-  const g = start({ cls: "hunter" });
+  const g = start({ cls: "hunter", skills: ["snipe"] });
   fixRnd(g, 0.5);
   putEnemy(g, "golem", 2, 0, { hp: 99, def: 0 });
   const base = g.run("dmgCalc(pAtk(), 0)");
@@ -159,7 +159,7 @@ test("鷹の目：遠距離攻撃の射程+2・ダメージ+30%", () => {
 });
 
 test("祈り：HPを40%回復し、状態異常も治す", () => {
-  const g = start({ cls: "priest" });
+  const g = start({ cls: "priest", skills: ["prayer"] });
   g.run("S.p.hp = 1; S.p.para = 0; S.p.conf = 3; useSkill('prayer')");
   assert.equal(g.run("S.p.hp"), 1 + Math.ceil(g.run("S.p.maxHp") * 0.4));
   assert.equal(g.run("S.p.conf"), 0);
@@ -180,14 +180,11 @@ test("破邪：隣の敵に2倍、番人・ボスには3倍", () => {
 });
 
 // ---------- 上位ジョブ ----------
-test("Lv6で技を選んだあと転職の案内が出て、転職すると能力と専用技が増える", () => {
+test("Lv6に上がると転職の案内が出て、転職すると能力と専用技が増える", () => {
   for (const cls of BASES) {
     const g = start({ cls });
-    g.run("S.p.lv = 5; S.p.xp = S.p.next - 1; gainXp(1)");
+    g.run("S.p.lv = 5; S.p.xp = S.p.next - 1; gainXp(1); afterTurn()");
     assert.equal(g.run("S.p.lv"), 6);
-    g.run("showSkillPick()");
-    assert.match(g.overlayTitle(), /レベル6/);
-    g.el("ovButtons").children[0].click(); // 技を選ぶ
     g.flushTimers();
     assert.equal(g.overlayTitle(), "転職", cls);
     const before = g.run("({ maxHp: S.p.maxHp, atk: S.p.atk, def: S.p.def })");

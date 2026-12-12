@@ -11,7 +11,7 @@ const npcRight = (g: Game, src: string) => {
 };
 
 test("行動・道具・装備・置き物・転職を使うと、その冒険の使用回数に数えられる", () => {
-  const g = start();
+  const g = start({ skills: ["sweep"] });
   g.run("S.p.hp = S.p.maxHp = 999");
   putEnemy(g, "rat", 1, 0, { hp: 999 });
   g.run("playerAct(1, 0); useSkill('sweep'); S.enemies = []");
@@ -46,13 +46,15 @@ test("行動・道具・装備・置き物・転職を使うと、その冒険�
   npcRight(g, "{ kind: 'shrine' }");
   g.run("hideOverlay(); S.pet = null");
   npcRight(g, "{ kind: 'cage' }");
+  npcRight(g, "{ kind: 'stone', offer: ['crit'] }");
+  g.press("会心");
   g.run(`(() => { const x = S.p.x + 1, y = S.p.y; S.pet = null; S.map[idx(x, y)] = WALL; S.secret = { door: [x, y], room: { x: 0, y: 0, w: 1, h: 1 }, found: true, opened: false }; })(); playerAct(1, 0)`);
   g.run("S.p.lv = PROMO_LV; promote()");
-  assert.deepEqual(used(g), { chest: 1, altar: 1, spring: 1, shrine: 1, cage: 1, secret: 1, promote: 1 });
+  assert.deepEqual(used(g), { chest: 1, altar: 1, spring: 1, shrine: 1, cage: 1, stone: 1, secret: 1, promote: 1 });
 });
 
 test("使えなかった行動・空いた枠に付けた装備・祭壇で立ち去るは数えない", () => {
-  const g = start();
+  const g = start({ skills: ["sweep"] });
   g.run("S.p.potions = 0; usePotion(); S.p.stars = 0; fire(); S.p.stars = 1; fire(); useSkill('sweep'); S.p.oils = 0; useOil(); S.p.bombs = 0; useBomb()");
   g.run("S.items = [{ kind: 'equip', eq: 'dagger', plus: 0, cursed: false, known: true, x: S.p.x, y: S.p.y }]; takeEquip(S.items[0])");
   g.run("S.p.gold = 0; S.p.keys = 0; buy({ kind: 'merchant', stock: makeStock(3) }, 0)");
@@ -64,8 +66,8 @@ test("使えなかった行動・空いた枠に付けた装備・祭壇で立�
 
 test("冒険を終えると、使った冒険の数・そのうち踏破した数・合計回数が記録され、覚えた技も数える", () => {
   const g = loadGame();
-  g.run("hideOverlay(); newGame('warrior'); track('synth'); track('synth'); S.won = true; returnHome()");
-  g.run("hideOverlay(); newGame('mage'); track('potion'); S.over = true; finishRun()");
+  g.run("hideOverlay(); newGame('warrior'); S.p.skills.push('sweep'); track('synth'); track('synth'); S.won = true; returnHome()");
+  g.run("hideOverlay(); newGame('mage'); S.p.skills.push('fireball'); track('potion'); S.over = true; finishRun()");
   const st = g.run("META.stats");
   assert.deepEqual([st.useRuns, st.useWins], [2, 1]);
   assert.deepEqual(st.use.synth, { runs: 1, wins: 1, n: 2 });

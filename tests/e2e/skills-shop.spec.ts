@@ -24,21 +24,35 @@ test("商人の「売る」で回復薬と持ち物袋の巻物を売ると、�
   expect(errors).toEqual([]);
 });
 
-test("剣士は固有技「雄叫び」のボタンを最初から持ち、押すと使える", async ({ page }) => {
+test("🗿修行の石碑にぶつかると3つの技が出て、剣士の固有技「雄叫び」を選ぶとボタンが出て使える", async ({ page }) => {
+  const errors = collectErrors(page);
   await startAdventure(page);
   await clearAround(page);
+  await expect(page.locator("#skills button")).toHaveCount(0);
+  await game(page, "S.npcs = [{ kind: 'stone', x: S.p.x + 1, y: S.p.y, offer: ['warcry', 'crit', 'flash'] }]; updateHud()");
+  await swipe(page, 80, 0);
+  await expect(page.locator("#ovTitle")).toHaveText("🗿 修行の石碑");
+  await expect(page.locator("#ovButtons button")).toHaveCount(4);
+  await expectNoHorizontalOverflow(page);
+  await overlayButton(page, "立ち去る").tap();
+  await expect(page.locator("#overlay")).not.toHaveClass(/show/);
+  await swipe(page, 80, 0);
+  await overlayButton(page, "雄叫び").tap();
+  await expect(page.locator("#overlay")).not.toHaveClass(/show/);
+  expect(await game<number>(page, "S.npcs.length")).toBe(0);
   const btn = page.locator("#skills button", { hasText: "雄叫び" });
   await expect(btn).toBeVisible();
   await btn.tap();
   await expect(page.locator("#log")).toContainText("雄叫び！");
   expect(await game<number>(page, "S.p.rage")).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
 });
 
 test("📕秘伝書を拾うと秘伝の技を覚え、技が増えても技ボタンは画面からはみ出さない", async ({ page }) => {
   const errors = collectErrors(page);
   await startAdventure(page, "魔術師");
   await clearAround(page);
-  await game(page, "S.items = [{ kind: 'book', x: S.p.x + 1, y: S.p.y }]; S.p.skills.push('flash', 'quake', 'heal', 'beacon', 'meteor'); updateHud()");
+  await game(page, "S.items = [{ kind: 'book', x: S.p.x + 1, y: S.p.y }]; S.p.skills.push('fireball', 'frost', 'flash', 'quake', 'heal', 'beacon', 'meteor'); updateHud()");
   await swipe(page, 80, 0);
   await expect(page.locator("#log")).toContainText("秘伝書");
   const learned = await game<string[]>(page, "S.p.skills.filter(k => SKILLS[k].book)");

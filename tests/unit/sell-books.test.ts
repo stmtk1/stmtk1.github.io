@@ -54,29 +54,29 @@ test("持ち物袋の薬・巻物は未鑑定10G・鑑定済み15G・悪いも�
 });
 
 // ---------- 固有技 ----------
-test("どの職業も固有技を最初から覚えていて、固有技・秘伝の技はレベルアップの候補に出ない", () => {
+test("固有技は最初は覚えておらず、修行の石碑の候補に自分の職業の固有技だけが出る。秘伝の技は出ない", () => {
   const sig: Record<string, string> = { warrior: "warcry", thief: "smoke", mage: "frost", hunter: "pin", priest: "bless" };
   for (const cls of Object.keys(sig)) {
     const g = start({ cls });
-    assert.ok(g.run(`S.p.skills.includes('${sig[cls]}')`), cls);
+    assert.ok(!g.run(`S.p.skills.includes('${sig[cls]}')`), cls);
     assert.equal(g.run(`SIG_SKILL['${cls}']`), sig[cls]);
-    for (let i = 0; i < 20; i++) {
-      const c: string[] = g.run("skillChoices()");
-      assert.ok(c.every(k => !g.run(`SKILLS['${k}'].sig || SKILLS['${k}'].book`)), c.join(","));
-    }
+    const offered = new Set<string>();
+    for (let i = 0; i < 80; i++) for (const k of g.run("skillChoices()") as string[]) offered.add(k);
+    assert.ok(offered.has(sig[cls]), `${cls} の固有技が出る`);
+    for (const k of offered) assert.ok(!g.run(`SKILLS['${k}'].book`) && [undefined, cls].includes(g.run(`SKILLS['${k}'].sig`)), k);
   }
 });
 
-test("固有技がなかった頃のセーブは、元の職業の固有技を足して再開する", () => {
+test("最初から技を覚えていた頃のセーブは、覚えていた技をそのまま持って再開し、技を足しも消しもしない", () => {
   const g = start({ cls: "thief" });
   g.run("const old = JSON.parse(JSON.stringify(S)); old.cls = 'ninja'; old.p.skills = ['dash']; resume(old)");
+  assert.deepEqual(g.run("S.p.skills"), ["dash"]);
+  g.run("const o2 = JSON.parse(JSON.stringify(S)); o2.p.skills = ['dash', 'smoke']; resume(o2)");
   assert.deepEqual(g.run("S.p.skills"), ["dash", "smoke"]);
-  g.run("const o2 = JSON.parse(JSON.stringify(S)); o2.cls = 'old'; o2.p.skills = ['dash']; resume(o2)");
-  assert.deepEqual(g.run("S.p.skills"), ["dash"], "職業のない古いセーブは足さない");
 });
 
 test("雄叫びは周囲2マスの敵を1ターン止め、4ターン攻撃+2。敵がいなくても使える", () => {
-  const g = start();
+  const g = start({ skills: ["warcry"] });
   putEnemy(g, "golem", 2, 0, { hp: 99 });
   const atk = g.run("pAtk()");
   g.run("computeFov(); useSkill('warcry')");
@@ -91,7 +91,7 @@ test("雄叫びは周囲2マスの敵を1ターン止め、4ターン攻撃+2。
 });
 
 test("煙玉は周囲2マスの敵を3ターン動けなくし、敵がいなければ使えない", () => {
-  const g = start({ cls: "thief" });
+  const g = start({ cls: "thief", skills: ["smoke"] });
   g.run("useSkill('smoke')");
   assert.equal(g.run("S.p.mp"), 10, "敵がいなければMPも減らない");
   putEnemy(g, "golem", 2, 1, { hp: 99 });
@@ -100,7 +100,7 @@ test("煙玉は周囲2マスの敵を3ターン動けなくし、敵がいなけ
 });
 
 test("氷の槍は見えている一番近い敵に1.5倍＋2ターン足止め、見えなければ使えない", () => {
-  const g = start({ cls: "mage" });
+  const g = start({ cls: "mage", skills: ["frost"] });
   g.run("useSkill('frost')");
   assert.equal(g.run("S.p.cd.frost || 0"), 0);
   fixRnd(g, 0.5);
@@ -111,7 +111,7 @@ test("氷の槍は見えている一番近い敵に1.5倍＋2ターン足止め�
 });
 
 test("影縫いは射程内の一番近い敵に遠距離倍率のダメージ＋3ターン足止め、矢は使わない", () => {
-  const g = start({ cls: "hunter" });
+  const g = start({ cls: "hunter", skills: ["pin"] });
   g.run("useSkill('pin')");
   assert.equal(g.run("S.p.cd.pin || 0"), 0, "敵がいなければ使えない");
   fixRnd(g, 0.5);
@@ -124,7 +124,7 @@ test("影縫いは射程内の一番近い敵に遠距離倍率のダメージ�
 });
 
 test("清めの光は周囲2マスの敵に攻撃（番人は2倍）してHPを15%回復し、敵もいなくHPも満タンなら使えない", () => {
-  const g = start({ cls: "priest" });
+  const g = start({ cls: "priest", skills: ["bless"] });
   g.run("useSkill('bless')");
   assert.equal(g.run("S.p.cd.bless || 0"), 0);
   g.run("S.p.hp = 10; useSkill('bless')");

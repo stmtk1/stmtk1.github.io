@@ -178,7 +178,11 @@ const NPCS = {
   spring:   { name: '灯りの泉',       ch: '⛲', desc: '飲むとHPが全回復し、灯油が80増える（1回だけ）' },
   shrine:   { name: '賭けの祠',       ch: '🎲', desc: '20G払って運試し。良いことも悪いことも起きる（1回だけ）' },
   cage:     { name: '檻に囚われた獣', ch: '🐕', desc: '檻を開けると仲間になり、一緒に戦ってくれる' },
+  stone:    { name: '修行の石碑',     ch: '🗿', desc: '刻まれた3つの技から1つを選んで覚えられる（1回だけ）' },
 };
+// 技はレベルアップではなく、迷宮の出来事（🗿修行の石碑・📕秘伝書・転職）で覚える（2026-12）。
+// 石碑は番人・ボスの階以外に STONE_RATE の確率で 1 つ置かれる
+const STONE_RATE = 0.8;
 const isMerchantFloor = d => d % 4 === 3;
 
 // 弓は矢を1本ずつ使う（2026-12: 何度でも射てるのは強すぎたので本数を決めた）
@@ -298,7 +302,7 @@ const SKILLS = {
   might:    { name: '剛力',       ch: '💪', type: 'passive', desc: '攻撃+2' },
   crit:     { name: '会心',       ch: '🎯', type: 'passive', desc: '通常攻撃の20%が2倍ダメージ' },
   owl:      { name: '夜目',       ch: '🦉', type: 'passive', desc: '照らせる範囲+1マス' },
-  // ジョブ専用の技（job の職業とその上位ジョブだけがレベルアップで選べる）
+  // ジョブ専用の技（job の職業とその上位ジョブだけが修行の石碑で選べる）
   berserk:  { job: 'warrior', name: '狂戦士',   ch: '😤', type: 'passive', desc: 'HPが半分以下のとき攻撃+3' },
   guard:    { job: 'warrior', name: '構え',     ch: '🛡️', type: 'active', cd: 10, mp: 3, desc: '3ターンのあいだ、受けるダメージが半分になる' },
   pickpocket:{ job: 'thief',  name: '盗み',     ch: '🫳', type: 'passive', desc: '敵が金貨を落とす確率が70%に上がり、量も2倍' },
@@ -309,13 +313,13 @@ const SKILLS = {
   eagle:    { job: 'hunter',  name: '鷹の目',   ch: '🦅', type: 'passive', desc: '遠距離攻撃の射程+2、ダメージ+30%' },
   prayer:   { job: 'priest',  name: '祈り',     ch: '🙏', type: 'active', cd: 10, mp: 4, desc: 'HPを40%回復し、毒・麻痺・混乱を治す（灯油は使わない）' },
   smite:    { job: 'priest',  name: '破邪',     ch: '⚡', type: 'active', cd: 7, mp: 3, desc: '隣の敵1体に攻撃力×2。番人・ボスには×3' },
-  // 職業ごとの固有技（sig の職業で始めると最初から覚えている。レベルアップの候補には出ない）
+  // 職業ごとの固有技（sig の職業とその上位ジョブだけが修行の石碑で選べる）
   warcry:   { sig: 'warrior', name: '雄叫び',   ch: '📣', type: 'active', cd: 10, mp: 3, desc: '周囲2マスの敵を1ターン動けなくし、自分は4ターンのあいだ攻撃+2' },
   smoke:    { sig: 'thief',   name: '煙玉',     ch: '🌫️', type: 'active', cd: 12, mp: 4, desc: '周囲2マスの敵を煙にまき、3ターン動けなくする' },
   frost:    { sig: 'mage',    name: '氷の槍',   ch: '❄️', type: 'active', cd: 6, mp: 3, desc: '見えている一番近い敵に攻撃力×1.5、2ターン動けなくする' },
   pin:      { sig: 'hunter',  name: '影縫い',   ch: '📌', type: 'active', cd: 8, mp: 3, desc: '射程内の一番近い敵に攻撃力×遠距離倍率、3ターン動けなくする（矢は使わない）' },
   bless:    { sig: 'priest',  name: '清めの光', ch: '🌟', type: 'active', cd: 10, mp: 4, desc: '周囲2マスの敵に攻撃力×1（番人・ボスには×2）、HPを最大の15%回復' },
-  // 秘伝書の技（book の職業とその上位ジョブが、床の📕秘伝書を拾うと覚える。レベルアップの候補には出ない）
+  // 秘伝書の技（book の職業とその上位ジョブが、床の📕秘伝書を拾うと覚える。石碑の候補には出ない）
   cleave:   { book: 'warrior', name: '兜割り',   ch: '🪓', type: 'active', cd: 8, mp: 4, desc: '隣の敵1体に攻撃力×3' },
   tough:    { book: 'warrior', name: '不屈',     ch: '🧱', type: 'passive', desc: '最大HP+10' },
   nimble:   { book: 'thief',   name: '身軽',     ch: '🍃', type: 'passive', desc: '敵の攻撃をかわす確率+10%' },
@@ -333,10 +337,9 @@ const SKILLS = {
   volley:   { adv: 'ranger', name: '連射', ch: '🏹', type: 'active', cd: 6, mp: 4, desc: '一番近い敵に3回続けて矢を射る（矢を最大3本使う）' },
   revive:   { adv: 'saint',  name: '復活の加護', ch: '🕊️', type: 'passive', desc: '一度だけ、倒れてもHP50%で立ち上がる' },
 };
-const START_SKILL = { warrior: 'sweep', thief: 'dash', mage: 'fireball', hunter: 'snipe', priest: 'prayer' };
 const SIG_SKILL = Object.fromEntries(Object.keys(SKILLS).filter(k => SKILLS[k].sig).map(k => [SKILLS[k].sig, k]));
-// 最初から覚えている技（初期技＋職業の固有技）
-const startSkills = k => [START_SKILL[k], SIG_SKILL[k]].filter(Boolean);
+// 最初から覚えている技。2026-12 から技はすべて迷宮の出来事（🗿修行の石碑など）で確率で手に入れるので、最初は何も覚えていない
+const startSkills = () => [];
 // 秘伝書で覚えられる、まだ覚えていない自分の職業の技
 const bookLeft = () => Object.keys(SKILLS).filter(k => SKILLS[k].book && SKILLS[k].book === baseCls() && !S.p.skills.includes(k));
 const hasSkill = id => !!(S && S.p.skills && S.p.skills.includes(id));
@@ -400,7 +403,7 @@ const USES = [
   ['potion', '🧪 回復薬'], ['oil', '🪔 予備の灯油'], ['bomb', '💣 爆弾'], ['bag', '🎒 謎の薬・巻物'],
   ['equip', '🛡️ 装備の持ち替え'], ['synth', '🔗 合成'],
   ['shop', '🧙 商人で買う'], ['sell', '💰 商人に売る'], ['identify', '🔍 商人の鑑定'], ['uncurse', '🕯️ 商人の解呪'], ['smith', '⚒️ 商人の鍛冶'],
-  ['chest', '🧰 宝箱'], ['altar', '⛩️ 呪いの祭壇'], ['spring', '⛲ 灯りの泉'], ['shrine', '🎲 賭けの祠'], ['cage', '🐕 仲間（檻の獣）'], ['secret', '🧱 隠し部屋'],
+  ['chest', '🧰 宝箱'], ['altar', '⛩️ 呪いの祭壇'], ['spring', '⛲ 灯りの泉'], ['shrine', '🎲 賭けの祠'], ['cage', '🐕 仲間（檻の獣）'], ['stone', '🗿 修行の石碑'], ['secret', '🧱 隠し部屋'],
   ['promote', '⭐ 転職'], ['book', '📕 秘伝書'],
 ];
 const BUY_KINDS = ['potion', 'oil', 'bomb', 'star', 'key', 'arrow', 'mscroll', 'equip'];
@@ -664,6 +667,7 @@ function newFloor(depth) {
       placeNpc('chest');
       if (rnd() < 0.7) { const q = freeIn(pick(rooms)); if (q) S.items.push({ kind: 'key', x: q[0], y: q[1] }); }
     }
+    if (rnd() < STONE_RATE) placeNpc('stone');
     if (depth >= 2 && rnd() < 0.4) {
       const evs = ['altar', 'spring', 'shrine'];
       if (!S.pet) evs.push('cage', 'cage');
@@ -1110,7 +1114,26 @@ function interact(n) {
       log('檻を開けた。灯り犬が仲間になった！', 'good'); sfx('level'); unlock('pet'); track('cage');
       S.npcs.splice(S.npcs.indexOf(n), 1);
       break;
+    case 'stone': showStone(n, done); break;
   }
+}
+
+// 🗿 修行の石碑：3つの技から1つを選んで覚える。候補は最初に触れたときに決まり、立ち去っても変わらない。
+// もう覚えられる技がなければ、MPが全回復して石碑は消える
+function showStone(n, done) {
+  const p = S.p;
+  if (!n.offer) n.offer = skillChoices();
+  n.offer = n.offer.filter(k => !p.skills.includes(k));
+  if (!n.offer.length) { p.mp = p.maxMp; log('石碑の技はどれも知っている。心が澄んでMPが全回復した。', 'good'); done(); return; }
+  save();
+  const body = '<p class="center">古い石碑に技が刻まれている。ひとつを選んで身につけよう。</p>' + n.offer.map(k => {
+    const sk = SKILLS[k];
+    return `<p><b>${sk.ch} ${sk.name}</b>（${skType(sk)}）<br>${sk.desc}</p>`;
+  }).join('');
+  showOverlay(NPCS.stone.ch + ' ' + NPCS.stone.name, body, [
+    ...n.offer.map(k => [`${SKILLS[k].ch} ${SKILLS[k].name}`, () => { sfx('level'); learnSkill(k); done(); }, false]),
+    ['立ち去る', () => {}, true],
+  ]);
 }
 
 function spawnNear(n) {
@@ -1215,7 +1238,6 @@ function gainXp(n) {
     const addOil = 40;
     p.oil += addOil; p.maxOil = Math.max(p.maxOil + 10, p.oil);
     if (p.lv >= 8) unlock('lv8');
-    S.picks = (S.picks || 0) + 1;
     log(`レベル${p.lv}に上がった！ 灯油+${addOil}・MP+${MP_LV}、灯りも強くなった。`, 'good');
     popup(p.x, p.y, 'LEVEL UP', '#8fe388'); sfx('level'); vibe([30, 40, 30]);
     popups.push({ x: p.x, y: p.y + 0.45, text: `🪔+${addOil}`, color: '#ffd36e', t: -0.15 });
@@ -1408,6 +1430,7 @@ function afterTurn() {
   updateHud();
   if (!S.over && S.offerEquip && !busy) { busy = true; setTimeout(() => { busy = false; showEquipOffer(); }, 200); }
   else if (!S.over && S.picks > 0 && !busy) setTimeout(showSkillPick, 250);
+  else if (!S.over && canPromote() && !S.promoAsked && !busy) { S.promoAsked = true; save(); setTimeout(showPromote, 250); }
 }
 
 // 灯油0の闇のダメージの間隔（灯油0では待っても回復しないので、急いで灯油か階段を探すことになる）
@@ -1645,12 +1668,13 @@ function readBook() {
 }
 
 function skillChoices() {
-  const left = Object.keys(SKILLS).filter(k => !S.p.skills.includes(k) && !SKILLS[k].adv && !SKILLS[k].sig && !SKILLS[k].book && (!SKILLS[k].job || SKILLS[k].job === baseCls()));
+  const left = Object.keys(SKILLS).filter(k => !S.p.skills.includes(k) && !SKILLS[k].adv && !SKILLS[k].book && (SKILLS[k].job || SKILLS[k].sig || baseCls()) === baseCls());
   const out = [];
   while (out.length < 3 && left.length) out.push(left.splice(Math.floor(Math.random() * left.length), 1)[0]);
   return out;
 }
 
+// 古い版のセーブで、レベルアップで得た「技を選ぶ権利」（S.picks）が残っているときだけ使う
 function showSkillPick() {
   if (!S || S.over || busy || !(S.picks > 0)) return;
   if (!S.pickOffer || !S.pickOffer.length) { S.pickOffer = skillChoices(); save(); }
@@ -1660,7 +1684,7 @@ function showSkillPick() {
     const sk = SKILLS[k];
     return `<p><b>${sk.ch} ${sk.name}</b>（${skType(sk)}）<br>${sk.desc}</p>`;
   }).join('');
-  showOverlay(`レベル${S.p.lv}！`, body, offer.map(k => [`${SKILLS[k].ch} ${SKILLS[k].name}`, () => {
+  showOverlay('技を覚える', body, offer.map(k => [`${SKILLS[k].ch} ${SKILLS[k].name}`, () => {
     learnSkill(k); S.picks--; S.pickOffer = null; save(); updateHud();
     if (S.picks > 0) setTimeout(showSkillPick, 150);
     else if (S.offerEquip) setTimeout(showEquipOffer, 150);
@@ -2259,7 +2283,12 @@ function showRules(back) {
 <li>毒：毎ターン1ダメージ（回復薬・癒しの灯で治る）</li>
 <li>敵は灯りの中に入るか近づくと目を覚まし、追いかけてくる。20ターンごとに見えない場所で1体湧く</li></ul>
 <h3>レベルアップと技</h3>
-<p>経験値がたまるとレベルアップ：最大HP+6、HP+12回復、攻撃+1（3レベルごとに防御+1）、灯油+40（最大量も増える）。さらに<b>3つの中から技をひとつ覚える</b>。</p>
+<p>経験値がたまるとレベルアップ：最大HP+6、HP+12回復、攻撃+1（3レベルごとに防御+1）、灯油+40（最大量も増える）。技はレベルアップでは覚えない。</p>
+<p><b>技の覚え方</b>（迷宮の出来事で覚える）</p>
+<ul><li>🗿 <b>修行の石碑</b>：番人・ボスの階以外に${Math.round(STONE_RATE * 100)}%で1つある。ぶつかると、刻まれた3つの技（共通の技と自分の職業の固有技・専用技）から1つを選んで覚える。「立ち去る」を選べば後で選び直せる（候補は変わらない）。覚えられる技がもうなければMPが全回復する</li>
+<li>📕 <b>秘伝書</b>：拾うと自分の職業の秘伝の技を1つ覚える</li>
+<li>⭐ <b>転職</b>：Lv${PROMO_LV}で上位ジョブの技を覚える</li></ul>
+<p>冒険は<b>技をひとつも覚えていない状態</b>で始まる。石碑が出るか、何が刻まれているかは運しだい。</p>
 <p><b>使う技</b>（画面下のボタン）は<b>MP</b>を使い、使うとしばらく使えない（待ち時間）。ボタンの数字は待ち時間の残り、右下（MP3など）はいるMP。MPが足りないと使えない。</p>
 <ul><li>最大MPは最初${MP_BASE}（魔術師+${CLASSES.mage.mp}・僧侶+${CLASSES.priest.mp}）、レベルアップごとに最大MP+${MP_LV}・MP+${MP_LV}</li>
 <li>MPは${MP_REGEN}ターンごとに1回復する。<b>灯油が0のときは回復しない</b></li>
@@ -2339,16 +2368,15 @@ ${Object.values(TRAPS).map(t => `<li>${t.ch} ${t.name}：${t.desc}</li>`).join('
 <li>番人・ボスの階には階段がなく、倒すとその場所に階段が現れ、装備品を落とす</li>
 <li>B${MAX_FLOOR}Fの深淵の目を倒すと踏破。深層（B11F〜）では新しい敵が現れ、深いほど敵が強くなり続ける</li></ul>
 <h3>職業</h3>
-<ul>${BASE_CLASSES.map(k => { const c = CLASSES[k]; return `<li>${c.ch} <b>${c.name}</b>（HP${c.hp} 攻${c.atk} 防${c.def} 灯${c.oil}）：${c.desc} 初期技は${SKILLS[START_SKILL[k]].name}、固有技は${SKILLS[SIG_SKILL[k]].ch}${SKILLS[SIG_SKILL[k]].name}</li>`; }).join('')}</ul>
+<ul>${BASE_CLASSES.map(k => { const c = CLASSES[k]; return `<li>${c.ch} <b>${c.name}</b>（HP${c.hp} 攻${c.atk} 防${c.def} 灯${c.oil}）：${c.desc} 固有技は${SKILLS[SIG_SKILL[k]].ch}${SKILLS[SIG_SKILL[k]].name}</li>`; }).join('')}</ul>
 <h3>上位ジョブ（転職）</h3>
-<ul><li><b>Lv${PROMO_LV}</b>になると、その職業の上位ジョブに<b>転職</b>できる（技を選んだあとに案内が出る。「あとで」を選んでも、メニューの「⭐ 転職する」からいつでもできる）</li>
+<ul><li><b>Lv${PROMO_LV}</b>になると、その職業の上位ジョブに<b>転職</b>できる（Lv${PROMO_LV}に上がると案内が出る。「あとで」を選んでも、メニューの「⭐ 転職する」からいつでもできる）</li>
 <li>転職すると最大HP・攻撃・防御が上がり、上位ジョブだけの技を覚える。それまでに覚えた技・ジョブ専用の技はそのまま使える</li>
 ${BASE_CLASSES.map(k => { const c = CLASSES[ADV_OF[k]], s = SKILLS[c.skill]; return `<li>${CLASSES[k].ch}${CLASSES[k].name} → ${c.ch} <b>${c.name}</b>：${c.desc}<br>${s.ch} <b>${s.name}</b>（${skType(s)}）：${s.desc}</li>`; }).join('')}</ul>
 <h3>ジョブ専用の技</h3>
 <p>職業ごとに3種類の専用の技がある。上位ジョブになっても、元の職業の専用の技はそのまま使える・覚えられる。</p>
-<ul><li><b>固有技</b>：その職業で始めると、初期技といっしょに最初から覚えている</li>
-<li><b>レベルアップ</b>：レベルアップで選ぶ技の候補に、自分の職業（上位ジョブなら元の職業）の技も混ざる</li>
-<li><b>秘伝の技</b>：床に落ちている📕秘伝書を拾うと、自分の職業の秘伝の技からまだ覚えていないものを1つ覚える（レベルアップの候補には出ない）</li></ul>
+<ul><li><b>固有技・専用技</b>：🗿修行の石碑の技の候補に、自分の職業（上位ジョブなら元の職業）の固有技と専用技も混ざる</li>
+<li><b>秘伝の技</b>：床に落ちている📕秘伝書を拾うと、自分の職業の秘伝の技からまだ覚えていないものを1つ覚える（石碑の候補には出ない）</li></ul>
 ${BASE_CLASSES.map(k => { const of = f => Object.values(SKILLS).filter(f).map(skLi).join(''); return `<p><b>${CLASSES[k].ch} ${CLASSES[k].name}</b></p><ul>${of(s => s.sig === k)}${of(s => s.job === k)}</ul><p>📕 秘伝の技</p><ul>${of(s => s.book === k)}</ul>`; }).join('')}
 <h3>灯りの欠片と強化</h3>
 <ul><li>冒険が終わると「到達階×2＋撃破数（＋踏破で30）」の欠片がもらえる。実績1つにつき+10</li>
@@ -2410,10 +2438,7 @@ function resume(saved) {
   S = saved;
   rngState = typeof S.rng === 'number' ? S.rng : (Math.random() * 4294967296) >>> 0;
   if (!S.mode) S.mode = 'normal';
-  if (!S.p.skills) S.p.skills = CLASSES[S.cls] ? [START_SKILL[S.cls]] : [];
-  // 固有技がなかった頃のセーブにも、元の職業の固有技を足す
-  const sig = CLASSES[S.cls] && SIG_SKILL[baseCls()];
-  if (sig && !S.p.skills.includes(sig)) S.p.skills.push(sig);
+  if (!S.p.skills) S.p.skills = []; // 技は出来事で覚えるもの。古いセーブで覚えていた技はそのまま残す
   if (!S.p.cd) S.p.cd = {};
   if (S.p.maxMp === undefined) S.p.mp = S.p.maxMp = mpMax(baseCls(), S.p.lv); // MP がない古いセーブは満タンで始める
   if (!S.lastDir) S.lastDir = [0, 1];
@@ -2602,7 +2627,7 @@ function showEnd() {
 $('menuBtn').addEventListener('click', () => showMenu(false));
 function showMenu(more) {
   if (!S || S.over) return;
-  const learned = (S.p.skills || []).map(k => `<p><b>${SKILLS[k].ch} ${SKILLS[k].name}</b>（${skType(SKILLS[k])}）<br>${SKILLS[k].desc}</p>`).join('');
+  const sks = S.p.skills || [], learned = sks.map(k => `<p><b>${SKILLS[k].ch} ${SKILLS[k].name}</b>（${skType(SKILLS[k])}）<br>${SKILLS[k].desc}</p>`).join('');
   const eqHtml = ['weapon', 'armor', 'charm'].map(sl => { const c = curEquip(sl); return `<p><b>${SLOT_NAME[sl]}</b>：${c ? `${eqLabel(c)}（${eqFullDesc(c)}）` : 'なし'}</p>`; }).join('');
   const petHtml = S.pet ? `<p>${S.pet.ch} <b>${S.pet.name}</b>（HP${S.pet.hp}/${S.pet.maxHp} 攻${S.pet.atk}）</p>` : '';
   const rule = S.rule ? `<p>${RULES[S.rule].ch} <b>${RULES[S.rule].name}</b>：${RULES[S.rule].desc}</p>` : '';
@@ -2614,7 +2639,7 @@ function showMenu(more) {
   const diff = S.diff && S.diff !== 'normal' || chalKeys(S.chal).length ? `<p class="center">${diffLabel(S.diff, S.chal)}</p>` : '';
   showOverlay('メニュー', `<p class="center">B${S.depth}F / ${cls().ch}${cls().name} Lv${S.p.lv}</p>${diff}${rule}`
     + fold('装備・持ち物', `${eqHtml}<p>💰 ${S.p.gold || 0}G　🔑 ${S.p.keys || 0}</p>${petHtml}`, true)
-    + (learned ? fold(`覚えた技（${S.p.skills.length}）`, learned) : ''), btns);
+    + fold(`覚えた技（${sks.length}）`, learned || '<p>まだ技を覚えていない。🗿修行の石碑や📕秘伝書で覚えられる。</p>'), btns);
 }
 // 探索済みの地図（メニューから）
 function showMap() {

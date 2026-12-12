@@ -147,7 +147,7 @@ test("ふつう・縛りなしでは終わりの画面とメニューに難易�
   assert.equal(g.run("S.p.gold"), undefined, "金貨を持っていなければ買えない");
   g.run("S.p.skills = []");
   g.el("menuBtn").click();
-  assert.doesNotMatch(g.el("ovBody").innerHTML, /覚えた技/, "技がなければ技の欄は出ない");
+  assert.match(g.el("ovBody").innerHTML, /覚えた技（0）.*まだ技を覚えていない。🗿修行の石碑/s, "技がなければ覚え方を案内する");
   g.run("hideOverlay(); S.p.skills = ['sweep']");
   g.el("menuBtn").click();
   assert.doesNotMatch(g.el("ovBody").innerHTML, /ふつう/);

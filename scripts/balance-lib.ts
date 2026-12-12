@@ -117,7 +117,10 @@ globalThis.__bot = function (maxSteps) {
         if (eqStat('ranged') > 0) for (let n = 0; n < 2; n++) if ((p.gold || 0) >= npc.stock[ai].price) buy(npc, ai);
         save(); updateHud(); continue;
       }
-      playerAct(npc.x - p.x, npc.y - p.y); continue;
+      playerAct(npc.x - p.x, npc.y - p.y);
+      // 修行の石碑は最初の技を選ぶ
+      if (npc.kind === 'stone' && busy) { const b = document.getElementById('ovButtons').children[0]; if (b) b.click(); busy = false; }
+      continue;
     }
     // 近く（8 歩以内）の見えているアイテムを拾う
     const dist = dists(p.x, p.y);
@@ -184,7 +187,7 @@ globalThis.__humanBot = function (maxSteps, seed) {
     else it.__botSkip = true;
   };
   // 技の好み（候補の中から好きな順に選ぶ。ときどき気分で選ぶ）
-  const PREF = ['might', 'iron', 'vampire', 'prayer', 'heal', 'fireball', 'sweep', 'smite', 'snipe', 'eagle', 'crit', 'berserk', 'meteor', 'guard', 'thrift', 'mana', 'backstab', 'quake', 'flash', 'dash', 'pickpocket', 'owl', 'beacon'];
+  const PREF = ['might', 'iron', 'vampire', 'prayer', 'heal', 'fireball', 'warcry', 'bless', 'frost', 'pin', 'smoke', 'sweep', 'smite', 'snipe', 'eagle', 'crit', 'berserk', 'meteor', 'guard', 'thrift', 'mana', 'backstab', 'quake', 'flash', 'dash', 'pickpocket', 'owl', 'beacon'];
   const rank = k => { const i = PREF.indexOf(k); return i < 0 ? 99 : i; };
   const knownBag = (kind, t) => S.p.bag.findIndex(b => b.kind === kind && b.t === t && isKnown(b));
   // 持ち物袋を使う。強化の巻物の「選ぶ画面」では、武器→防具→装飾品の順に強化できるものを選ぶ
@@ -337,13 +340,20 @@ globalThis.__humanBot = function (maxSteps, seed) {
       ].find(i => i >= 0);
       if (use !== undefined) { useBag(use); continue; }
     }
-    // 11. 隣の置き物: 商人で買い物、宝箱を開ける、泉・祭壇・祠・檻（用のないものは素通りする）
-    const useful = n => !n.__botDone && (n.kind === 'merchant' || n.kind === 'altar' || n.kind === 'shrine' || (n.kind === 'chest' && p.keys > 0) || (n.kind === 'cage' && !S.pet) ||
+    // 11. 隣の置き物: 商人で買い物、宝箱を開ける、石碑で技を選ぶ、泉・祭壇・祠・檻（用のないものは素通りする）
+    const useful = n => !n.__botDone && (n.kind === 'merchant' || n.kind === 'altar' || n.kind === 'shrine' || (n.kind === 'chest' && p.keys > 0) || (n.kind === 'cage' && !S.pet) || n.kind === 'stone' ||
       (n.kind === 'spring' && (hpr < 0.8 || p.oil < Math.max(50, p.maxOil * 0.6) || p.mp < p.maxMp / 2)));
     const n = DIRS.map(([dx, dy]) => npcAt(p.x + dx, p.y + dy)).find(n => n && useful(n));
     if (n) {
       n.__botDone = true;
       if (n.kind === 'merchant') shop(n);
+      else if (n.kind === 'stone') {
+        // 修行の石碑: 好みの順で一番の技を選ぶ（ときどき気まぐれに別の技）
+        playerAct(n.x - p.x, n.y - p.y); busy = false;
+        const c = (n.offer || []).slice().sort((a, b) => rank(a) - rank(b));
+        const k = rand() < 0.2 ? c[Math.floor(rand() * c.length)] : c[0];
+        if (!(k && press(SKILLS[k].ch + ' ' + SKILLS[k].name))) hideOverlay();
+      }
       else if (n.kind === 'altar') {
         playerAct(n.x - p.x, n.y - p.y); busy = false;
         if (!(p.maxHp >= 40 && press('血を捧げる')) && !(p.maxOil >= 150 && p.oil > 90 && press('灯りを捧げる'))) press('立ち去る');
@@ -365,7 +375,7 @@ globalThis.__humanBot = function (maxSteps, seed) {
     // 13. 見つけた置き物のうち、用のあるものへ行く（商人は金貨があれば、宝箱は鍵があれば、泉は弱っていれば）
     // （隣に着けば 11 で必ず使うものだけを選ぶ。行ったり来たりしないように）
     const need = n => useful(n) && S.seen[idx(n.x, n.y)] && (
-      (n.kind === 'merchant' && (p.gold || 0) >= 20) || n.kind === 'chest' || n.kind === 'cage' ||
+      (n.kind === 'merchant' && (p.gold || 0) >= 20) || n.kind === 'chest' || n.kind === 'cage' || n.kind === 'stone' ||
       (n.kind === 'spring' && (hpr < 0.6 || p.oil < 50)) || n.kind === 'altar' || (n.kind === 'shrine' && (p.gold || 0) >= 20));
     const npcGoal = S.npcs.filter(need).map(n => besideNpc(n, dist)).filter(i => i >= 0).sort((a, b) => dist[a] - dist[b])[0];
     if (npcGoal !== undefined && dist[npcGoal] > 0 && act(() => stepToward(npcGoal % W, (npcGoal / W) | 0))) continue;

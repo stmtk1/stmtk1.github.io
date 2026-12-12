@@ -17,7 +17,7 @@ test("すべての使う技にMPがあり、常に効く技にはない", () => 
 });
 
 test("技を使うとMPが減り、足りなければターンを進めずに使えない", () => {
-  const g = start();
+  const g = start({ skills: ["sweep"] });
   putEnemy(g, "rat", 1, 0, { hp: 999 });
   g.run("useSkill('sweep')");
   assert.equal(g.run("S.p.mp"), 7);
@@ -65,7 +65,7 @@ test("MPがない古いセーブはレベルと職業から最大MPを決め、�
 });
 
 test("HUDにMPが出て、技のボタンはいるMPを表示し、足りないと押せない", () => {
-  const g = start();
+  const g = start({ skills: ["sweep"] });
   g.run("updateHud()");
   assert.equal(g.el("mpText").textContent, "10/10");
   const btn = () => g.el("skills").children[0];
@@ -76,15 +76,15 @@ test("HUDにMPが出て、技のボタンはいるMPを表示し、足りない�
   assert.equal(g.el("mpText").textContent, "2/10");
 });
 
-test("ルール解説・技選び・メニューにMPの説明といるMPが出る", () => {
-  const g = start();
+test("ルール解説・修行の石碑・メニューにMPの説明といるMPが出る", () => {
+  const g = start({ skills: ["sweep"] });
   g.run("showRules(() => {})");
   const html = g.el("ovBody").innerHTML;
   assert.match(html, /最大MPは最初10（魔術師\+4・僧侶\+2）、レベルアップごとに最大MP\+2・MP\+2/);
   assert.match(html, /MPは5ターンごとに1回復する。<b>灯油が0のときは回復しない<\/b>/);
   assert.match(html, /薙ぎ払い<\/b>（MP3・6ターンごと）/);
   assert.match(html, /一閃<\/b>（使う技・MP4・8ターンごと）/);
-  g.run("hideOverlay(); S.picks = 1; S.pickOffer = ['fireball', 'vampire']; showSkillPick()");
+  g.run("hideOverlay(); S.npcs = [{ kind: 'stone', x: 0, y: 0, offer: ['fireball', 'vampire'] }]; interact(S.npcs[0])");
   assert.match(g.el("ovBody").innerHTML, /火の玉<\/b>（使う技・MP3・5ターンごと）/);
   g.run("hideOverlay(); showMenu()");
   assert.match(g.el("ovBody").innerHTML, /薙ぎ払い<\/b>（使う技・MP3・6ターンごと）/);
