@@ -119,3 +119,10 @@ test('古いセーブ（袋・強化値なし）も続きから遊べる', () =>
   assert.equal(g.run('pAtk()'), g.run('S.p.atk'));
   assert.ok(g.run(`typeof S.ids.looks['mscroll:enhance'] === 'string'`));
 });
+
+test("装備の説明は、マイナスの攻撃・防御を符号つきで出し、攻撃のない装備には攻撃を書かない", () => {
+  const g = start();
+  g.run("EQUIPS.__test = { slot: 'weapon', name: '試し', ch: '?', atk: -1, def: -2, min: 1 }");
+  assert.match(g.run("equipDesc('__test')"), /攻撃-1.*防御-2/);
+  assert.ok(!g.run("equipDesc('fang')").includes("攻撃"));
+});

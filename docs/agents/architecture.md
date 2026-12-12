@@ -106,7 +106,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 | `rule` | string \| null | 特殊な階（`RULES` のキー） |
 | `fall` | boolean | 落とし穴に落ちた（次の `endTurn` で下の階へ） |
 | `ids` | `{ looks, known }` | 未鑑定品の見た目（`'mpotion:heal' → '赤い薬'`）と、鑑定済みの種類 |
-| `picks` / `pickOffer` | number / string[] | 未選択の技の数と、表示中の 3 択（再開しても同じ候補を出すため保存） |
+| `picks` / `pickOffer` | number / string[] | 古い版（レベルアップで技を選んでいた頃）のセーブに残った未選択の技の数と 3 択。新しい冒険では増えない |
 | `offerEquip` | object \| null | 持ち替えを聞いている床の装備（`S.items` の要素そのもの） |
 | `promoAsked` | boolean | 転職の案内を出したか |
 | `logs` | `{msg, cls}[]` | メッセージ（最大 30） |
@@ -143,7 +143,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 
 ### 古いセーブとの互換
 
-`resume(saved)` が足りないフィールドを補います（`mode`、`p.skills`（固有技がなければ元の職業の固有技を足す）、`p.cd`、`lastDir`、`p.eq`、`traps`、`p.eqm`、`p.bag`、`ids`、旧版で踏破済みのときの階段）。**`S` に新しいフィールドを足したら、ここに既定値を足し、テスト（`tests/unit/game.test.ts` / `equipment.test.ts` の「古い…セーブ」）を追加してください。** 読み出し側でも `(p.gold || 0)` のように未定義に強い書き方をしている箇所が多いです。
+`resume(saved)` が足りないフィールドを補います（`mode`、`p.skills`（なければ空。覚えていた技は足しも消しもしない）、`p.cd`、`lastDir`、`p.eq`、`traps`、`p.eqm`、`p.bag`、`ids`、旧版で踏破済みのときの階段）。**`S` に新しいフィールドを足したら、ここに既定値を足し、テスト（`tests/unit/game.test.ts` / `equipment.test.ts` の「古い…セーブ」）を追加してください。** 読み出し側でも `(p.gold || 0)` のように未定義に強い書き方をしている箇所が多いです。
 
 ## メタデータ `META`（冒険をまたいで残る）
 

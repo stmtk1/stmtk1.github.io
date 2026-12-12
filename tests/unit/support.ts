@@ -256,13 +256,15 @@ export function loadGame({ seed = 1, storage = {} }: { seed?: number; storage?: 
   return g;
 }
 
-type StartOptions = { seed?: number; cls?: string; mode?: string; clear?: boolean };
+type StartOptions = { seed?: number; cls?: string; mode?: string; clear?: boolean; skills?: string[] };
 
-/** 新しいゲームを始めた状態を作る（clear: false でなければ敵・罠・アイテムを消す） */
+/** 新しいゲームを始めた状態を作る（clear: false でなければ敵・罠・アイテムを消す。
+ *  技は最初は何も覚えていないので、技のテストは skills で覚えた状態にする（learnSkill を通さず足すだけ）） */
 export function start(opts: StartOptions = {}): Game {
   const g = loadGame({ seed: opts.seed ?? 1 });
   g.run(`hideOverlay(); newGame(${JSON.stringify(opts.cls ?? "warrior")}, ${JSON.stringify(opts.mode ?? "normal")});`);
   if (opts.clear !== false) g.run("S.enemies = []; S.traps = []; S.items = [];");
+  if (opts.skills) g.run(`S.p.skills.push(...${JSON.stringify(opts.skills)}); updateHud();`);
   return g;
 }
 

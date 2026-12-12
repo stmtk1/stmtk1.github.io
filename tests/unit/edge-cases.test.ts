@@ -19,7 +19,7 @@ test("冒険していないとき（S が null）は、どの操作をしても�
 
 test("冒険が終わったあとと、ダイアログ表示中（busy）は、行動してもターンが進まない", () => {
   for (const setup of ["S.over = true", "busy = true"]) {
-    const g = start();
+    const g = start({ skills: ["sweep"] });
     putEnemy(g, "golem", 1, 0, { hp: 99 });
     g.run("S.p.bag = [{ kind: 'mpotion', t: 'heal' }]; S.p.oils = 1; S.p.oil = 1; S.p.stars = 1; S.p.bombs = 1; S.p.potions = 1; computeFov()");
     g.run(setup);
@@ -31,7 +31,7 @@ test("冒険が終わったあとと、ダイアログ表示中（busy）は、�
 
 test("麻痺・睡眠中は、技・道具・遠距離攻撃を使ってもターンが進むだけ", () => {
   for (const a of ["useSkill('sweep')", "fire()", "useOil()", "usePotion()", "useBomb()", "useBagItem(0)"]) {
-    const g = start();
+    const g = start({ skills: ["sweep"] });
     putEnemy(g, "golem", 1, 0, { hp: 99 });
     g.run("S.p.bag = [{ kind: 'mpotion', t: 'heal' }]; S.p.oils = 1; S.p.oil = 10; S.p.stars = 1; S.p.bombs = 1; S.p.potions = 1; S.p.para = 3; computeFov()");
     const t = g.run("S.turns");
@@ -42,7 +42,7 @@ test("麻痺・睡眠中は、技・道具・遠距離攻撃を使ってもタ�
 });
 
 test("技：覚えていない技・常に効く技・待ち時間中の技は使えない", () => {
-  const g = start();
+  const g = start({ skills: ["sweep"] });
   putEnemy(g, "golem", 1, 0, { hp: 99 });
   const t = g.run("S.turns");
   g.run("useSkill('fireball'); learnSkill('vampire'); useSkill('vampire'); S.p.cd.sweep = 3; useSkill('sweep')");
@@ -413,7 +413,7 @@ test("技の選択：未選択が残っていれば続けて出し、候補が�
   g.el("ovButtons").children[0].click();
   assert.equal(g.run("S.picks"), 1);
   g.flushTimers();
-  assert.match(g.overlayTitle(), /レベル/);
+  assert.match(g.overlayTitle(), /技を覚える/);
   g.run("hideOverlay(); S.pickOffer = null; S.p.skills = Object.keys(SKILLS); S.picks = 1; showSkillPick()");
   assert.equal(g.run("S.picks"), 0, "覚える技がもうない");
 });
@@ -427,11 +427,11 @@ test("技を選んだあと、持ち替え待ちの装備があれば持ち替�
   assert.equal(g.overlayTitle(), "装備品");
 });
 
-test("再開したとき、未選択の技があれば選択画面を出す", () => {
+test("古い版で未選択の技が残ったセーブを再開すると、選択画面を出す", () => {
   const g = start();
   g.run("S.picks = 1; save(); S = null; resume(loadSave())");
   g.flushTimers();
-  assert.match(g.overlayTitle(), /レベル/);
+  assert.match(g.overlayTitle(), /技を覚える/);
 });
 
 test("職業導入前の古いセーブは「冒険者」として再開でき、技なしで始まる", () => {

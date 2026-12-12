@@ -15,12 +15,10 @@ test("職業選択に5つの職業が並び、どれも押せる位置にある"
   await expect(overlayButton(page, "剣聖")).toHaveCount(0);
 });
 
-for (const [name, skill, sig] of [["狩人", "狙撃", "影縫い"], ["僧侶", "祈り", "清めの光"]]) {
-  test(`${name}で始めると初期技「${skill}」と固有技「${sig}」のボタンが出る`, async ({ page }) => {
+for (const name of ["狩人", "僧侶"]) {
+  test(`${name}で始めると技のボタンはまだない`, async ({ page }) => {
     await startAdventure(page, name);
-    await expect(page.locator("#skills button")).toHaveCount(2);
-    await expect(page.locator("#skills button").nth(0)).toContainText(skill);
-    await expect(page.locator("#skills button").nth(1)).toContainText(sig);
+    await expect(page.locator("#skills button")).toHaveCount(0);
   });
 }
 
@@ -38,12 +36,10 @@ test("狩人は🏹ボタンで矢を射て敵を攻撃でき、矢が1本ずつ
   await expect(page.locator("#fireBtn")).toBeDisabled();
 });
 
-test("Lv6で技を選ぶと転職の案内が出て、転職すると表示と技が変わる", async ({ page }) => {
+test("Lv6に上がると転職の案内が出て、転職すると表示と技が変わる", async ({ page }) => {
   await startAdventure(page, "剣士");
   await clearAround(page);
   await game(page, "S.p.lv = 5; S.p.xp = S.p.next - 1; gainXp(1); afterTurn()");
-  await expect(page.locator("#ovTitle")).toHaveText("レベル6！");
-  await page.locator("#ovButtons button").first().tap();
   await expect(page.locator("#ovTitle")).toHaveText("転職");
   await expect(page.locator("#ovBody")).toContainText("剣士 → 🗡️ 剣聖");
   await overlayButton(page, "剣聖に転職する").tap();
@@ -66,6 +62,7 @@ test("「あとで」を選んでもメニューから転職できる", async ({
 test("技ボタンを押すと技が出て、待ち時間が表示される", async ({ page }) => {
   await startAdventure(page, "剣士");
   await clearAround(page);
+  await game(page, "S.p.skills = ['sweep']; updateHud()");
   await game(page, "S.enemies.push(Object.assign(makeMonster('golem', S.p.x + 1, S.p.y, 1), { awake: true, hp: 99 })); updateHud()");
   const btn = page.locator("#skills button").first();
   await btn.tap();
@@ -77,6 +74,7 @@ test("技ボタンを押すと技が出て、待ち時間が表示される", as
 test("技を使うとMPが減り、MPが足りないと技ボタンが押せない", async ({ page }) => {
   await startAdventure(page, "剣士");
   await clearAround(page);
+  await game(page, "S.p.skills = ['sweep']; updateHud()");
   await expect(page.locator("#mpText")).toHaveText("10/10");
   const btn = page.locator("#skills button").first();
   await expect(btn.locator("i.mp")).toHaveText("MP3");

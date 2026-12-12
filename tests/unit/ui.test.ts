@@ -100,7 +100,7 @@ test("マウス：canvas をクリックするとその方向へ1歩", () => {
 });
 
 test("キーボード：3〜8で使う技、2で爆弾、f で遠距離攻撃、0で灯油", () => {
-  const g = start();
+  const g = start({ skills: ["sweep"] });
   putEnemy(g, "golem", 1, 0, { hp: 99 });
   g.key("3");
   assert.ok(g.run("S.p.cd.sweep") > 0, "3 で1つ目の技");
