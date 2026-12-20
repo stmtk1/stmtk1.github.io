@@ -1398,8 +1398,11 @@ function endTurn(waited = false) {
     if (!(hasSkill('thrift') || eqStat('oilSave')) || S.turns % 2 === 0) p.oil--;
     if (p.oil === 20) log('灯りが弱くなってきた……', 'warn');
     if (p.oil === 0) log('灯りが消えた！ 闇が体を蝕む。', 'bad');
-  } else if (S.turns % DARK_EVERY === 0) {
-    hurtPlayer(1, '闇');
+    p.darkT = 0;
+  } else {
+    // 闇は長くいるほど深まる（DARK_RAMP ターンごとに1ダメージずつ増える）
+    p.darkT = (p.darkT || 0) + 1;
+    if (S.turns % DARK_EVERY === 0) hurtPlayer(darkDmg(p.darkT), '闇');
   }
   if (p.poison > 0 && cls().noPoison) { p.poison = 0; log('祈りの力で毒が消えた。', 'good'); }
   if (p.poison > 0) { p.poison--; hurtPlayer(1, '毒'); }
@@ -1434,7 +1437,8 @@ function afterTurn() {
 }
 
 // 灯油0の闇のダメージの間隔（灯油0では待っても回復しないので、急いで灯油か階段を探すことになる）
-const DARK_EVERY = 2;
+const DARK_EVERY = 2, DARK_RAMP = 60;
+const darkDmg = t => 1 + Math.floor((t || 0) / DARK_RAMP);
 // 時間がたつと、見えない場所に敵が湧く
 function spawnWanderer() {
   const kinds = kindsFor(S.depth);
@@ -2274,7 +2278,7 @@ function showRules(back) {
 <li>☰メニュー：地図・装備・覚えた技の確認、帰還、あきらめる</li></ul>
 <h3>灯油と視界</h3>
 <ul><li>灯油は1ターンごとに1減る。残りが多いほど遠くまで見える（100超:5.5マス／51〜100:4.5／21〜50:3.5／1〜20:2.5）</li>
-<li>灯油が0になると視界は1.5マスになり、<b>${DARK_EVERY}ターンごとにHPが1減る</b>。待っても回復しないので、急いで灯油か階段を探す</li>
+<li>灯油が0になると視界は1.5マスになり、<b>${DARK_EVERY}ターンごとにHPが減る</b>。減る量は最初は1で、闇の中に${DARK_RAMP}ターンいるごとに1ずつ増える（闇が深まる）。灯油が1でも戻ると元に戻る。待っても回復しないので、急いで灯油か階段を探す</li>
 <li>レベルが上がるごとに照らせる範囲が+0.25マス（最大+1.5）。夜目・梟の瞳・灯火の槍・魔術師でさらに広がる</li>
 <li>一度通った場所とその周りは、灯りの外でも明るく残る</li></ul>
 <h3>戦闘</h3>
@@ -2440,6 +2444,7 @@ function resume(saved) {
   if (!S.mode) S.mode = 'normal';
   if (!S.p.skills) S.p.skills = []; // 技は出来事で覚えるもの。古いセーブで覚えていた技はそのまま残す
   if (!S.p.cd) S.p.cd = {};
+  if (S.p.darkT === undefined) S.p.darkT = 0; // 闇の深さがなかった頃のセーブは、闇に入ったばかりとして扱う
   if (S.p.maxMp === undefined) S.p.mp = S.p.maxMp = mpMax(baseCls(), S.p.lv); // MP がない古いセーブは満タンで始める
   if (!S.lastDir) S.lastDir = [0, 1];
   if (!S.p.eq) S.p.eq = { weapon: null, armor: null, charm: null };
