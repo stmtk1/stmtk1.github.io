@@ -226,6 +226,8 @@ globalThis.__humanBot = function (maxSteps, seed) {
     if (g() >= SHOP_FEE.smith + 30 && press('⚒️ 鍛冶')) press(SLOT_NAME[SLOTS.find(s => p.eq[s] && eqMod(s).plus < 3)] + '：');
     buyKind('mscroll', () => p.bag.length < BAG_MAX && g() >= 100);
     buyKind('potion', () => p.potions < 5);
+    // 依頼: 回復薬を我慢する依頼より、ほかの依頼を選ぶ
+    if (!S.quest && !npc.questTaken) { showQuests(npc); const q = npc.quests.find(q => q.type !== 'nopotion') || npc.quests[0]; press('受ける：' + questText(q)); }
     if (!press('店を出る')) hideOverlay();
     save(); updateHud();
   };
@@ -342,6 +344,7 @@ globalThis.__humanBot = function (maxSteps, seed) {
     }
     // 11. 隣の置き物: 商人で買い物、宝箱を開ける、石碑で技を選ぶ、泉・祭壇・祠・檻（用のないものは素通りする）
     const useful = n => !n.__botDone && (n.kind === 'merchant' || n.kind === 'altar' || n.kind === 'shrine' || (n.kind === 'chest' && p.keys > 0) || (n.kind === 'cage' && !S.pet) || n.kind === 'stone' ||
+      n.kind === 'riddle' || (n.kind === 'captive' && hpr >= 0.5) || (n.kind === 'vault' && hpr >= 0.8 && !adj.length) ||
       (n.kind === 'spring' && (hpr < 0.8 || p.oil < Math.max(50, p.maxOil * 0.6) || p.mp < p.maxMp / 2)));
     const n = DIRS.map(([dx, dy]) => npcAt(p.x + dx, p.y + dy)).find(n => n && useful(n));
     if (n) {
@@ -353,6 +356,15 @@ globalThis.__humanBot = function (maxSteps, seed) {
         const c = (n.offer || []).slice().sort((a, b) => rank(a) - rank(b));
         const k = rand() < 0.2 ? c[Math.floor(rand() * c.length)] : c[0];
         if (!(k && press(SKILLS[k].ch + ' ' + SKILLS[k].name))) hideOverlay();
+      }
+      else if (n.kind === 'riddle') {
+        // 謎解きの扉: たいてい正解するが、ときどき間違える
+        playerAct(n.x - p.x, n.y - p.y); busy = false;
+        const a = (RIDDLES[n.q] || RIDDLES[0]).a;
+        if (!press(rand() < 0.8 ? a[0] : a[1 + Math.floor(rand() * 2)])) hideOverlay();
+      } else if (n.kind === 'captive' || n.kind === 'vault') {
+        playerAct(n.x - p.x, n.y - p.y); busy = false;
+        if (!press(n.kind === 'captive' ? '縄をほどく' : '封印を解く')) hideOverlay();
       }
       else if (n.kind === 'altar') {
         playerAct(n.x - p.x, n.y - p.y); busy = false;
@@ -375,7 +387,7 @@ globalThis.__humanBot = function (maxSteps, seed) {
     // 13. 見つけた置き物のうち、用のあるものへ行く（商人は金貨があれば、宝箱は鍵があれば、泉は弱っていれば）
     // （隣に着けば 11 で必ず使うものだけを選ぶ。行ったり来たりしないように）
     const need = n => useful(n) && S.seen[idx(n.x, n.y)] && (
-      (n.kind === 'merchant' && (p.gold || 0) >= 20) || n.kind === 'chest' || n.kind === 'cage' || n.kind === 'stone' ||
+      (n.kind === 'merchant' && (p.gold || 0) >= 20) || n.kind === 'chest' || n.kind === 'cage' || n.kind === 'stone' || n.kind === 'riddle' || n.kind === 'captive' || n.kind === 'vault' ||
       (n.kind === 'spring' && (hpr < 0.6 || p.oil < 50)) || n.kind === 'altar' || (n.kind === 'shrine' && (p.gold || 0) >= 20));
     const npcGoal = S.npcs.filter(need).map(n => besideNpc(n, dist)).filter(i => i >= 0).sort((a, b) => dist[a] - dist[b])[0];
     if (npcGoal !== undefined && dist[npcGoal] > 0 && act(() => stepToward(npcGoal % W, (npcGoal / W) | 0))) continue;

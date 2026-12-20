@@ -96,14 +96,16 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 | `depth` / `turns` / `kills` | number | 現在の階・経過ターン・撃破数 |
 | `map` | number[1024] | 32×32 のタイル（`idx(x, y) = y * 32 + x`） |
 | `seen` | number[1024] | 0: 未発見、1: 見たことがある、2: 通った（地図で明るく表示） |
-| `enemies` | object[] | `{ kind, x, y, hp, maxHp, atk, def, awake, vx, vy, guard?, stun?, cool? }`（`guard`: 番人・ボス、`cool`: 深淵の目の召喚カウンター） |
+| `enemies` | object[] | `{ kind, x, y, hp, maxHp, atk, def, awake, vx, vy, guard?, stun?, cool?, elite? }`（`guard`: 番人・ボス、`cool`: 深淵の目の召喚カウンター、`elite`: 精鋭（中ボス）） |
 | `items` | object[] | 床のアイテム `{ kind, x, y, ... }`。装備は `{ kind: 'equip', eq, plus, cursed, known }`、金貨袋は `amt`、未鑑定品は `t`（種類キー） |
 | `traps` | object[] | `{ kind, x, y, found }` |
-| `npcs` | object[] | 置き物 `{ kind, x, y, stock? }`（`stock` は商人の品揃え。`sold` で売り切れ） |
+| `npcs` | object[] | 置き物 `{ kind, x, y, stock?, quests?, questTaken?, offer?, q?, order? }`（`stock` は商人の品揃え。`sold` で売り切れ。`quests` は商人の依頼 2 つ、`questTaken` は受け済み。`offer` は石碑の候補、`q`・`order` は謎解きの扉の問題番号と選択肢の並び） |
 | `pet` | object \| null | 仲間 `{ kind: 'dog', name, ch, x, y, hp, maxHp, atk }` |
 | `secret` | object \| null | 隠し部屋 `{ door: [x, y], room: {x, y, w, h}, found, opened }` |
 | `beacons` | `{x, y}[]` | 灯火の技で置いた灯り（最大 3） |
 | `rule` | string \| null | 特殊な階（`RULES` のキー） |
+| `swamp` | number[] | 毒沼のマス（`idx(x, y)`）。毒沼の階以外は空。古いセーブは `resume()` が `[]` を補う |
+| `quest` | object \| null | 受けている商人の依頼 `{ type, kind?, need, have, until, gold, item }`（`QUESTS` のキー・期限の階・報酬）。古いセーブは `resume()` が `null` を補う |
 | `fall` | boolean | 落とし穴に落ちた（次の `endTurn` で下の階へ） |
 | `ids` | `{ looks, known }` | 未鑑定品の見た目（`'mpotion:heal' → '赤い薬'`）と、鑑定済みの種類 |
 | `picks` / `pickOffer` | number / string[] | 古い版（レベルアップで技を選んでいた頃）のセーブに残った未選択の技の数と 3 択。新しい冒険では増えない |
@@ -144,7 +146,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 
 ### 古いセーブとの互換
 
-`resume(saved)` が足りないフィールドを補います（`mode`、`p.skills`（なければ空。覚えていた技は足しも消しもしない）、`p.cd`、`lastDir`、`p.eq`、`traps`、`p.eqm`、`p.bag`、`ids`、旧版で踏破済みのときの階段）。**`S` に新しいフィールドを足したら、ここに既定値を足し、テスト（`tests/unit/game.test.ts` / `equipment.test.ts` の「古い…セーブ」）を追加してください。** 読み出し側でも `(p.gold || 0)` のように未定義に強い書き方をしている箇所が多いです。
+`resume(saved)` が足りないフィールドを補います（`mode`、`p.skills`（なければ空。覚えていた技は足しも消しもしない）、`p.cd`、`lastDir`、`p.eq`、`traps`、`p.eqm`、`p.bag`、`ids`、`swamp`、`quest`、旧版で踏破済みのときの階段）。**`S` に新しいフィールドを足したら、ここに既定値を足し、テスト（`tests/unit/game.test.ts` / `equipment.test.ts` の「古い…セーブ」）を追加してください。** 読み出し側でも `(p.gold || 0)` のように未定義に強い書き方をしている箇所が多いです。
 
 ## メタデータ `META`（冒険をまたいで残る）
 

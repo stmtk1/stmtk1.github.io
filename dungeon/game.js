@@ -38,6 +38,8 @@ const MONSTERS = {
   lizard:{ name: '雷トカゲ',   ch: '🦎', hp: 11, atk: 5,  def: 1, xp: 9,  min: 6, max: 999, paraHit: true },
   shade: { name: '深層の影',   ch: '🌑', hp: 22, atk: 10, def: 3, xp: 16, min: 11, max: 999, phase: true },
   wyrm:  { name: '炎の竜',     ch: '🐉', hp: 45, atk: 13, def: 5, xp: 28, min: 13, max: 999, slow: true },
+  ghoul: { name: '屍食い',     ch: '🧟', hp: 20, atk: 9,  def: 2, xp: 15, min: 11, max: 999, paraHit: true },
+  vamp:  { name: '吸灯鬼',     ch: '🧛', hp: 26, atk: 11, def: 3, xp: 20, min: 12, max: 999, drain: 10 },
   spider:{ name: '灯喰らい',   ch: '🕷️', hp: 45, atk: 7,  def: 2, xp: 30, mid: true, drain: 12 },
   scorp: { name: '大サソリ',   ch: '🦂', hp: 55, atk: 8,  def: 3, xp: 35, mid: true, poison: true },
   boss:  { name: '深淵の目',   ch: '👁️', hp: 70, atk: 9,  def: 4, xp: 50, boss: true },
@@ -99,6 +101,10 @@ const EQUIPS = {
   amber:   { slot: 'charm',  name: '琥珀の護符', ch: '🔶', oilSave: 1, min: 2 },
   fang:    { slot: 'charm',  name: '牙の首飾り', ch: '📿', vamp: 2, min: 3 },
   coin:    { slot: 'charm',  name: '幸運の金貨', ch: '🪙', crit: 0.15, min: 4 },
+  // 深層（B11F〜）だけで見つかる装備
+  wand:    { slot: 'weapon', name: '星の杖',     ch: '🪄', atk: 5, light: 1, crit: 0.1, min: 11 },
+  scale:   { slot: 'armor',  name: '竜鱗の鎧',   ch: '🐲', def: 7, min: 12 },
+  gem:     { slot: 'charm',  name: '灯石の首飾り', ch: '💎', light: 1, vamp: 2, min: 13 },
 };
 const SLOT_NAME = { weapon: '武器', armor: '防具', charm: '装飾品' };
 function equipDesc(id) {
@@ -159,7 +165,10 @@ const RULES = {
   treasure: { name: '宝物庫の階', ch: '👑', desc: '敵が5体多いが、アイテムが3つ多く装備品も必ずある' },
   swarm:    { name: '群れの階',   ch: '🐾', desc: '敵が湧く間隔が半分（10ターンごと）' },
   calm:     { name: '静寂の階',   ch: '🌙', desc: '敵の眠りが深く、すぐ隣に来るまで起きない' },
+  ice:      { name: '氷の階',     ch: '❄️', desc: '床が凍っていて、歩くと30%で同じ向きにもう1マス滑る（滑った先のアイテムや罠も踏む）' },
+  swamp:    { name: '毒沼の階',   ch: '🟢', desc: '部屋のところどころが毒沼（緑のマス）。踏むと毒（3ターン）。僧侶・聖者は平気' },
 };
+const ICE_SLIP = 0.3, SWAMP_POISON = 3;
 
 // 罠（灯りで照らした2.5マス以内の罠は、毎ターン確率で見つかる。見つけた罠は踏んでも作動しない）
 const TRAPS = {
@@ -179,7 +188,32 @@ const NPCS = {
   shrine:   { name: '賭けの祠',       ch: '🎲', desc: '20G払って運試し。良いことも悪いことも起きる（1回だけ）' },
   cage:     { name: '檻に囚われた獣', ch: '🐕', desc: '檻を開けると仲間になり、一緒に戦ってくれる' },
   stone:    { name: '修行の石碑',     ch: '🗿', desc: '刻まれた3つの技から1つを選んで覚えられる（1回だけ）' },
+  captive:  { name: '囚われた冒険者', ch: '🧝', desc: '縄をほどくと、お礼に回復薬・金貨・地図と灯油のどれかをくれる。ただし25%で魔物が化けていて、強い敵になって襲ってくる（1回だけ）' },
+  riddle:   { name: '謎解きの扉',     ch: '🚪', desc: '扉の謎に3択で答える。正解なら装備品と金貨、間違えるとダメージを受けて扉は消える（HPは1残る。1回だけ）' },
+  vault:    { name: '呪われた宝物庫', ch: '🏺', desc: '封印を解くと装備品2つと金貨が手に入るが、この階の敵がすべて目を覚まし、周りに3体湧く（1回だけ）' },
 };
+const CAPTIVE_FAKE = 0.25;
+// 謎解きの扉の問題（a[0] が正解。選択肢の並びは最初に触れたときに決まる）
+const RIDDLES = [
+  { q: '朝は4本、昼は2本、夕方は3本の足で歩くものは？', a: ['人間', '犬', '椅子'] },
+  { q: '使えば使うほど短くなり、闇を退けるものは？', a: ['ろうそく', '影', '鍵'] },
+  { q: '増えれば増えるほど、何も見えなくなるものは？', a: ['暗闇', '灯り', '金貨'] },
+  { q: '割らないと使えないものは？', a: ['卵', '鍵', '盾'] },
+  { q: 'たくさんの歯があるのに、何も噛まないものは？', a: ['くし', '骨の兵士', '毒ヘビ'] },
+  { q: '話しかけると、同じ言葉を返してくる迷宮の住人は？', a: ['こだま', '商人', '影'] },
+];
+// 中ボス「精鋭」: B3F 以降の番人・ボスのいない階に ELITE_RATE で1体。HP×2.5・攻撃+2・防御+1、経験値3倍、装備品を落とす
+const ELITE_RATE = 0.3, ELITE_MIN = 3, ELITE_HP = 2.5, ELITE_XP = 3;
+const monName = e => (e.elite ? '精鋭の' : '') + MONSTERS[e.kind].name;
+// 商人の依頼（1人の商人から1つ。期限は QUEST_SPAN 階先＝次の商人の階に着くまで）
+const QUEST_SPAN = 4, QUEST_HUNT = 3, QUEST_OIL = 50;
+const QUESTS = {
+  hunt:     { ch: '⚔️', text: q => `${MONSTERS[q.kind].name}を${q.need}体倒す` },
+  elite:    { ch: '👑', text: () => '精鋭を1体倒す' },
+  reach:    { ch: '🪔', text: q => `灯油${q.need}以上でB${q.until}Fに着く` },
+  nopotion: { ch: '🧪', text: q => `B${q.until}Fに着くまで回復薬を使わない` },
+};
+const QUEST_ITEMS = { potion: '🧪 回復薬', bomb: '💣 爆弾', oil: '🪔 灯油', key: '🔑 鍵' };
 // 技はレベルアップではなく、迷宮の出来事（🗿修行の石碑・📕秘伝書・転職）で覚える（2026-12）。
 // 石碑は番人・ボスの階以外に STONE_RATE の確率で 1 つ置かれる
 const STONE_RATE = 0.8;
@@ -280,6 +314,13 @@ ACHS.push(
   { id: 'seal3',      name: '二つの印',       desc: '印を2つ持つ装備を作る' },
   { id: 'hard_clear', name: '試練の踏破者',   desc: 'むずかしい以上で踏破する' },
   { id: 'chal_clear', name: '縛りの達人',     desc: '縛りをつけて踏破する' },
+);
+ACHS.push(
+  { id: 'rescue', name: '救いの手',   desc: '囚われた冒険者を助ける' },
+  { id: 'riddle', name: '謎解き名人', desc: '謎解きの扉に正しく答える' },
+  { id: 'vault',  name: '封印破り',   desc: '呪われた宝物庫の封印を解く' },
+  { id: 'elite',  name: '精鋭狩り',   desc: '精鋭（中ボス）を倒す' },
+  { id: 'quest',  name: '頼れる冒険者', desc: '商人の依頼を達成する' },
 );
 
 // ---------- 技 ----------
@@ -404,6 +445,7 @@ const USES = [
   ['equip', '🛡️ 装備の持ち替え'], ['synth', '🔗 合成'],
   ['shop', '🧙 商人で買う'], ['sell', '💰 商人に売る'], ['identify', '🔍 商人の鑑定'], ['uncurse', '🕯️ 商人の解呪'], ['smith', '⚒️ 商人の鍛冶'],
   ['chest', '🧰 宝箱'], ['altar', '⛩️ 呪いの祭壇'], ['spring', '⛲ 灯りの泉'], ['shrine', '🎲 賭けの祠'], ['cage', '🐕 仲間（檻の獣）'], ['stone', '🗿 修行の石碑'], ['secret', '🧱 隠し部屋'],
+  ['captive', '🧝 囚われた冒険者'], ['riddle', '🚪 謎解きの扉'], ['vault', '🏺 呪われた宝物庫'], ['quest', '📜 依頼の達成'], ['elite', '👑 精鋭（中ボス）を倒す'],
   ['promote', '⭐ 転職'], ['book', '📕 秘伝書'],
 ];
 const BUY_KINDS = ['potion', 'oil', 'bomb', 'star', 'key', 'arrow', 'mscroll', 'equip'];
@@ -589,7 +631,7 @@ function newFloor(depth) {
   const { map, rooms, secret } = genFloor(depth);
   S.map = map; S.depth = depth;
   S.seen = new Array(W * H).fill(0);
-  S.enemies = []; S.items = []; S.traps = []; S.secret = secret; S.fall = false; S.beacons = [];
+  S.enemies = []; S.items = []; S.traps = []; S.secret = secret; S.fall = false; S.beacons = []; S.swamp = [];
   S.rule = depth >= 2 && !isGuardFloor(depth) && rnd() < 0.35 ? pick(Object.keys(RULES)) : null;
   const start = rooms[0];
   S.p.x = start.cx; S.p.y = start.cy; S.p.vx = S.p.x; S.p.vy = S.p.y;
@@ -613,18 +655,24 @@ function newFloor(depth) {
     S.enemies.push(g); occupied.add(idx(far.cx, far.cy));
   }
   const others = rooms.slice(1);
+  // 毒沼の階: スタート以外の部屋に毒沼を 2〜4 マスずつ
+  if (S.rule === 'swamp') for (const r of others) for (let k = ri(2, 4); k > 0; k--) { const q = freeIn(r); if (q) S.swamp.push(idx(q[0], q[1])); }
   const kinds = kindsFor(depth);
   const nEnemies = Math.min(24, 6 + depth) + (S.rule === 'treasure' ? 5 : 0);
   for (let i = 0; i < nEnemies; i++) {
     const p = freeIn(pick(others)); if (!p) continue;
     S.enemies.push(makeMonster(pick(kinds), p[0], p[1], depth));
   }
+  // 中ボス（精鋭）: 普通の敵の1体が強くなる
+  const plain = S.enemies.filter(e => !e.guard);
+  if (depth >= ELITE_MIN && !isGuardFloor(depth) && plain.length && rnd() < ELITE_RATE) makeElite(pick(plain));
   const loot = ['oil'];
   if (depth % 2 === 1) loot.push('potion');
   const pool = ['potion', 'potion', 'oil', 'sword', 'shield', 'scroll', 'bomb', 'bomb', 'star', 'star', 'arrow', 'gold', 'gold', 'gold', 'mpotion', 'mpotion', 'mscroll', 'mscroll', 'mscroll', 'book', 'book'];
   const extra = ri(2, 3);
   for (let i = 0; i < extra + (S.rule === 'treasure' ? 3 : 0); i++) loot.push(pick(pool));
-  if (S.rule === 'treasure' || rnd() < 0.4) loot.push('equip');
+  // 深層（B11F〜）は装備品が出やすい
+  if (S.rule === 'treasure' || rnd() < (depth > MAX_FLOOR ? 0.6 : 0.4)) loot.push('equip');
   for (const kind of loot) {
     const p = freeIn(pick(rooms)); if (!p) continue;
     S.items.push(kind === 'equip' ? { kind, ...rollEquip(depth), x: p[0], y: p[1] }
@@ -669,9 +717,10 @@ function newFloor(depth) {
     }
     if (rnd() < STONE_RATE) placeNpc('stone');
     if (depth >= 2 && rnd() < 0.4) {
-      const evs = ['altar', 'spring', 'shrine'];
+      const evs = ['altar', 'spring', 'shrine', 'captive', 'riddle', 'vault'];
       if (!S.pet) evs.push('cage', 'cage');
-      placeNpc(pick(evs));
+      const ev = pick(evs);
+      placeNpc(ev, ev === 'riddle' ? { q: ri(0, RIDDLES.length - 1) } : undefined);
     }
   }
   // 罠
@@ -705,6 +754,12 @@ function newFloor(depth) {
   else if (isMidFloor(depth)) log(`地下${depth}階。番人の気配がする。倒さなければ階段は現れない。`, 'warn');
   else log(`地下${depth}階に降りた。`);
   if (S.rule) log(`${RULES[S.rule].ch} ${RULES[S.rule].name}：${RULES[S.rule].desc}`, 'warn');
+  if (S.enemies.some(e => e.elite)) log('👑 ただならぬ気配がする……この階には精鋭がいる。', 'warn');
+  questArrive();
+}
+function makeElite(e) {
+  e.elite = true; e.hp = e.maxHp = Math.round(e.hp * ELITE_HP); e.atk += 2; e.def += 1;
+  return e;
 }
 
 // ---------- state ----------
@@ -911,6 +966,12 @@ function playerAct(dx, dy) {
     if (petAt(tx, ty)) { S.pet.x = p.x; S.pet.y = p.y; } // 仲間とは入れ替わる
     p.x = tx; p.y = ty;
     stepOn(tx, ty);
+    // 氷の階: 同じ向きにもう1マス滑る（壁・敵・置き物・仲間があれば止まる）
+    const sx = tx + dx, sy = ty + dy;
+    if (S.rule === 'ice' && !S.fall && rnd() < ICE_SLIP && walkable(sx, sy) && !blockedAt(sx, sy)) {
+      p.x = sx; p.y = sy; log('❄️ 氷で足が滑った！');
+      stepOn(sx, sy);
+    }
   } else if (S.secret && S.secret.found && !S.secret.opened && S.secret.door[0] === tx && S.secret.door[1] === ty) {
     S.secret.opened = true; S.map[idx(tx, ty)] = FLOOR; track('secret');
     log('ひび割れた壁を押し崩した。隠し部屋だ！', 'good');
@@ -926,6 +987,10 @@ function playerAct(dx, dy) {
 function stepOn(x, y) {
   const it = S.items.find(i => i.x === x && i.y === y);
   if (it) pickUp(it);
+  if ((S.swamp || []).includes(idx(x, y))) {
+    if (cls().noPoison) log('毒沼に入ったが、祈りの力で平気だ。');
+    else { S.p.poison = Math.max(S.p.poison || 0, SWAMP_POISON); log('🟢 毒沼に足を取られ、毒に冒された。', 'bad'); }
+  }
   const t = (S.traps || []).find(t => t.x === x && t.y === y);
   if (!t || t.found) return;
   S.traps.splice(S.traps.indexOf(t), 1);
@@ -1062,6 +1127,7 @@ function showShop(npc) {
     }]).concat([['やめる', () => showShop(npc)]]));
   }, false, !canSmith.length || g < SHOP_FEE.smith]);
   btns.push(['💰 売る', () => showSell(npc), false, !sellList().some(it => it.ok)]);
+  btns.push([S.quest ? '📜 依頼（いまの依頼を終えてから）' : npc.questTaken ? '📜 依頼（受け済み）' : '📜 依頼を受ける', () => showQuests(npc), false, !!S.quest || !!npc.questTaken]);
   btns.push(['店を出る', () => { save(); updateHud(); }, true]);
   showOverlay('旅の商人', body, btns);
 }
@@ -1115,7 +1181,133 @@ function interact(n) {
       S.npcs.splice(S.npcs.indexOf(n), 1);
       break;
     case 'stone': showStone(n, done); break;
+    case 'captive': showCaptive(n, done); break;
+    case 'riddle': showRiddle(n, done); break;
+    case 'vault': showVault(n, done); break;
   }
+}
+
+// 置き物のまわりの空いた床（なければ置き物のマス）
+function spotNear(n) {
+  return DIRS.map(([dx, dy]) => [n.x + dx, n.y + dy]).find(([x, y]) => tile(x, y) === FLOOR && !blockedAt(x, y) && !(x === S.p.x && y === S.p.y) && !S.items.some(i => i.x === x && i.y === y)) || [n.x, n.y];
+}
+// 🧝 囚われた冒険者：縄をほどくとお礼。CAPTIVE_FAKE の確率で魔物が化けている
+function showCaptive(n, done) {
+  showOverlay(NPCS.captive.ch + ' ' + NPCS.captive.name, '<p>縄で縛られた冒険者がうめいている。「た、助けてくれ……」</p><p class="center"><small>まれに魔物が化けていることがある</small></p>', [
+    ['縄をほどく', () => {
+      const p = S.p;
+      done();
+      if (rnd() < CAPTIVE_FAKE) {
+        const e = makeElite(makeMonster(pick(kindsFor(S.depth)), n.x, n.y, S.depth)); e.awake = true; S.enemies.push(e);
+        log(`冒険者の姿が崩れた……${monName(e)}が化けていた！`, 'bad'); sfx('trap'); vibe(60);
+      } else {
+        const r = ri(0, 2);
+        if (r === 0) { addPotion(); addPotion(); log('「ありがとう！ これを持っていってくれ」回復薬を2つもらった。', 'good'); }
+        else if (r === 1) { log('「助かった！ 少ないがお礼だ」', 'good'); addGold(30 + S.depth * 5, n.x, n.y); }
+        else { revealMap(); p.oil = Math.min(p.maxOil, p.oil + 40); log('「この階の地図だ。灯油も分けよう」地図がわかり、灯油+40。', 'good'); }
+        sfx('level'); unlock('rescue');
+      }
+      save(); updateHud();
+    }, true],
+    ['立ち去る', () => {}],
+  ]);
+}
+// 🚪 謎解きの扉：3択。正解で装備品と金貨、不正解でダメージ（HPは1残す）
+function showRiddle(n, done) {
+  const rd = RIDDLES[n.q || 0] || RIDDLES[0];
+  if (!n.order) { n.order = [0, 1, 2]; for (let i = 2; i > 0; i--) { const j = ri(0, i); [n.order[i], n.order[j]] = [n.order[j], n.order[i]]; } }
+  save();
+  showOverlay(NPCS.riddle.ch + ' ' + NPCS.riddle.name, `<p>扉に文字が刻まれている。</p><p class="center"><b>「${rd.q}」</b></p><p class="center"><small>正しく答えれば扉が開く。間違えると罰を受ける</small></p>`, [
+    ...n.order.map(i => [rd.a[i], () => {
+      const p = S.p;
+      done();
+      if (i === 0) {
+        S.items.push({ kind: 'equip', ...rollEquip(S.depth + 3), x: n.x, y: n.y });
+        log('「正解」扉が音もなく開いた。中には装備品があった！', 'good'); sfx('level'); unlock('riddle');
+        addGold(20 + S.depth * 3, n.x, n.y);
+      } else {
+        const d = 3 + Math.floor(S.depth / 2);
+        p.hp = Math.max(1, p.hp - d); popup(p.x, p.y, `-${d}`, '#ff6b6b'); flash(p); sfx('hurt'); vibe(35);
+        log(`「不正解」扉から雷が走った！ ${d}のダメージ。扉は消えてしまった。`, 'bad');
+      }
+      save(); updateHud();
+    }]),
+    ['立ち去る', () => {}, true],
+  ]);
+}
+// 🏺 呪われた宝物庫：装備品2つと金貨。代わりに階の敵が全員起き、3体湧く
+function showVault(n, done) {
+  showOverlay(NPCS.vault.ch + ' ' + NPCS.vault.name, '<p>封印の札が貼られた古い壺。中から宝の気配と、ただならぬ冷気がする。</p><p class="center"><small>封印を解くと、この階の敵がすべて目を覚まし、周りに3体湧く</small></p>', [
+    ['封印を解く', () => {
+      done();
+      S.items.push({ kind: 'equip', ...rollEquip(S.depth + 4), x: n.x, y: n.y });
+      const q = spotNear(n);
+      S.items.push({ kind: 'equip', ...rollEquip(S.depth + 4), x: q[0], y: q[1] });
+      addGold(40 + S.depth * 5, n.x, n.y);
+      for (const e of S.enemies) e.awake = true;
+      spawnNear(3);
+      log('封印が解けた！ 宝があふれ出し、迷宮中に呪いの叫びが響く！', 'bad'); sfx('trap'); vibe([40, 30, 40]); unlock('vault');
+      save(); updateHud();
+    }],
+    ['立ち去る', () => {}, true],
+  ]);
+}
+
+// ---------- 商人の依頼 ----------
+function makeQuest(not) {
+  const d = S.depth, t = pick(Object.keys(QUESTS).filter(k => k !== not));
+  const q = { type: t, until: d + QUEST_SPAN, need: 1, have: 0, gold: 40 + d * 5, item: pick(Object.keys(QUEST_ITEMS)) };
+  if (t === 'hunt') { q.kind = pick(kindsFor(d)); q.need = QUEST_HUNT; }
+  if (t === 'reach') q.need = QUEST_OIL;
+  return q;
+}
+const questText = q => `${QUESTS[q.type].ch} ${QUESTS[q.type].text(q)}`;
+const questDue = q => q.type === 'reach' || q.type === 'nopotion' ? `B${q.until}Fに着いたとき` : `B${q.until}Fに着くまで`;
+const questReward = q => `${q.gold}G＋${QUEST_ITEMS[q.item]}`;
+const questProgress = q => q.type === 'hunt' || q.type === 'elite' ? `（${q.have}/${q.need}）` : '';
+function showQuests(npc) {
+  if (!npc.quests) { const q = makeQuest(); npc.quests = [q, makeQuest(q.type)]; } // 2つは違う種類
+  save();
+  const body = '<p>「頼みを聞いてくれたら、礼ははずむよ。ひとつだけ選んでくれ」</p>' + npc.quests.map(q => `<p><b>${questText(q)}</b><br>期限：${questDue(q)}　報酬：${questReward(q)}</p>`).join('');
+  showOverlay('📜 商人の依頼', body, [
+    ...npc.quests.map(q => [`受ける：${questText(q)}`, () => acceptQuest(npc, q)]),
+    ['もどる', () => showShop(npc), true],
+  ]);
+}
+function acceptQuest(npc, q) {
+  if (S.quest || npc.questTaken) return;
+  S.quest = { ...q }; npc.questTaken = true;
+  log(`📜 依頼を受けた：${questText(q)}（期限：${questDue(q)}）`, 'good');
+  save(); updateHud(); showShop(npc);
+}
+function completeQuest() {
+  const q = S.quest, p = S.p;
+  S.quest = null;
+  log(`📜 依頼を達成した！ 報酬：${questReward(q)}`, 'good'); sfx('level'); vibe([30, 40, 30]);
+  popup(p.x, p.y - 0.4, '📜 達成', '#ffd36e');
+  addGold(q.gold);
+  if (q.item === 'potion') addPotion(); else if (q.item === 'bomb') p.bombs++; else if (q.item === 'oil') p.oils = (p.oils || 0) + 1; else p.keys = (p.keys || 0) + 1;
+  track('quest'); unlock('quest');
+}
+function failQuest(why) {
+  const q = S.quest;
+  S.quest = null;
+  log(`📜 依頼「${QUESTS[q.type].text(q)}」は失敗した……（${why}）`, 'warn');
+}
+// 倒した敵を依頼に数える
+function questKill(e) {
+  const q = S.quest;
+  if (!q || !((q.type === 'hunt' && e.kind === q.kind) || (q.type === 'elite' && e.elite))) return;
+  q.have++;
+  if (q.have >= q.need) completeQuest(); else log(`📜 依頼：${QUESTS[q.type].text(q)}（${q.have}/${q.need}）`);
+}
+// 階に着いたときの依頼の判定（期限の階）
+function questArrive() {
+  const q = S.quest;
+  if (!q || S.depth < q.until) return;
+  if (q.type === 'nopotion') completeQuest();
+  else if (q.type === 'reach') { if (S.p.oil >= q.need) completeQuest(); else failQuest(`灯油が${S.p.oil}しかなかった`); }
+  else failQuest('期限に間に合わなかった');
 }
 
 // 🗿 修行の石碑：3つの技から1つを選んで覚える。候補は最初に触れたときに決まり、立ち去っても変わらない。
@@ -1195,7 +1387,7 @@ function playerHit(e, mult, canCrit) {
 }
 
 function killEnemy(e) {
-  const m = MONSTERS[e.kind];
+  const m = MONSTERS[e.kind], xp = m.xp * (e.elite ? ELITE_XP : 1);
   S.enemies.splice(S.enemies.indexOf(e), 1);
   S.kills++; S.bombKills = (S.bombKills || 0) + 1;
   META.kills[e.kind] = (META.kills[e.kind] || 0) + 1; META.totalKills++;
@@ -1222,10 +1414,15 @@ function killEnemy(e) {
   }
   const vamp = (hasSkill('vampire') ? 3 : 0) + eqStat('vamp');
   if (vamp) { const h = Math.min(vamp, S.p.maxHp - S.p.hp); if (h > 0) { S.p.hp += h; popup(S.p.x, S.p.y, `+${h}`, '#8fe388'); } }
-  log(`${m.name}を倒した。(+${m.xp}経験)`); sfx('kill');
+  if (e.elite) {
+    S.items.push({ kind: 'equip', ...rollEquip(S.depth + 2), x: e.x, y: e.y });
+    log(`👑 ${monName(e)}を倒した！ 装備品を落とした。`, 'good'); unlock('elite'); track('elite');
+  }
+  questKill(e);
+  log(`${monName(e)}を倒した。(+${xp}経験)`); sfx('kill');
   const thief = hasSkill('pickpocket');
   if (rnd() < (thief ? 0.7 : 0.35)) addGold((ri(2, 5) + Math.floor(S.depth / 2)) * (thief ? 2 : 1), e.x, e.y);
-  gainXp(m.xp);
+  gainXp(xp);
 }
 
 function gainXp(n) {
@@ -1244,6 +1441,14 @@ function gainXp(n) {
   }
 }
 
+// その階の地図を明らかにする（隠し部屋は除く）
+function revealMap() {
+  for (let i = 0; i < W * H; i++) {
+    const x = i % W, y = (i / W) | 0, sr = S.secret && !S.secret.opened && S.secret.room;
+    if (sr && x >= sr.x && x < sr.x + sr.w && y >= sr.y && y < sr.y + sr.h) continue;
+    if (S.map[i] !== WALL && !S.seen[i]) S.seen[i] = 1;
+  }
+}
 function pickUp(it) {
   const p = S.p;
   sfx('pick');
@@ -1267,13 +1472,7 @@ function pickUp(it) {
     case 'oil': p.oils = (p.oils || 0) + 1; log('灯油を拾った。🪔ボタンで好きなときに注ぎ足せる。', 'good'); break;
     case 'sword': p.atk++; log('剣のかけらで武器を鍛えた。攻撃+1', 'good'); break;
     case 'shield': p.def++; log('盾のかけらで守りを固めた。防御+1', 'good'); break;
-    case 'scroll':
-      for (let i = 0; i < W * H; i++) {
-        const x = i % W, y = (i / W) | 0, sr = S.secret && !S.secret.opened && S.secret.room;
-        if (sr && x >= sr.x && x < sr.x + sr.w && y >= sr.y && y < sr.y + sr.h) continue;
-        if (S.map[i] !== WALL && !S.seen[i]) S.seen[i] = 1;
-      }
-      log('地図の巻物を読んだ。この階の構造がわかった。', 'good'); break;
+    case 'scroll': revealMap(); log('地図の巻物を読んだ。この階の構造がわかった。', 'good'); break;
   }
 }
 
@@ -1817,13 +2016,13 @@ function fire() {
 }
 
 function enemyAttack(e, ranged) {
-  const m = MONSTERS[e.kind], p = S.p;
+  const m = MONSTERS[e.kind], p = S.p, name = monName(e);
   if (ranged) { shotFx(e.x, e.y, p.x, p.y, m.poison ? '🟢' : '🔥'); sfx('shoot'); }
-  if (rnd() < (cls().dodge || 0.1) + eqStat('dodge') + (hasSkill('nimble') ? 0.1 : 0)) { log(`${m.name}の攻撃をかわした。`); popup(p.x, p.y, 'miss', '#aaa'); sfx('miss'); return; }
+  if (rnd() < (cls().dodge || 0.1) + eqStat('dodge') + (hasSkill('nimble') ? 0.1 : 0)) { log(`${name}の攻撃をかわした。`); popup(p.x, p.y, 'miss', '#aaa'); sfx('miss'); return; }
   const d = dmgCalc(e.atk - (ranged ? 1 : 0), pDef());
   if (!ranged) bump(e, Math.sign(p.x - e.x), Math.sign(p.y - e.y));
-  log(ranged ? `${m.name}が${m.poison ? '毒液' : '火の玉'}を吐いた！ ${d}のダメージ。` : `${m.name}の攻撃！ ${d}のダメージ。`, 'bad');
-  hurtPlayer(d, m.name);
+  log(ranged ? `${name}が${m.poison ? '毒液' : '火の玉'}を吐いた！ ${d}のダメージ。` : `${name}の攻撃！ ${d}のダメージ。`, 'bad');
+  hurtPlayer(d, name);
   if (m.poison && rnd() < 0.5) { p.poison = 4; log('毒を受けた！', 'bad'); }
   if (m.sleepHit && !p.sleep && rnd() < 0.3) { p.sleep = 3; log('鱗粉を浴びて眠ってしまった……', 'bad'); sfx('status'); }
   if (m.confHit && rnd() < 0.4) { p.conf = 4; log('胞子を吸って混乱した！', 'bad'); sfx('status'); }
@@ -1849,6 +2048,7 @@ function usePotion() {
   if (incapacitated()) return;
   const p = S.p;
   p.potions--; S.usedPotion = true; track('potion');
+  if (S.quest && S.quest.type === 'nopotion') failQuest('回復薬を使った');
   const h = Math.min(p.maxHp - p.hp, 12 + Math.floor(p.maxHp * 0.3));
   p.hp += h; p.poison = 0; p.para = 0; p.conf = 0;
   popup(p.x, p.y, `+${h}`, '#8fe388');
@@ -2056,6 +2256,8 @@ function frame(now) {
       const n = hash(x, y);
       ctx.fillStyle = n < 0.5 ? '#6e5a44' : '#64523e'; ctx.fillRect(sx, sy, ts + 1, ts + 1);
       if (n > 0.85) { ctx.fillStyle = '#54442f'; ctx.fillRect(sx + ts * 0.3, sy + ts * 0.4, ts * 0.15, ts * 0.12); }
+      if (S.rule === 'ice') { ctx.fillStyle = 'rgba(170,220,255,0.35)'; ctx.fillRect(sx, sy, ts + 1, ts + 1); }
+      if (S.swamp && S.swamp.includes(i)) { ctx.fillStyle = '#2f6b2a'; ctx.fillRect(sx + 1, sy + 1, ts - 1, ts - 1); ctx.fillStyle = '#5aa64a'; ctx.fillRect(sx + ts * 0.25, sy + ts * 0.35, ts * 0.2, ts * 0.12); }
       if (t === STAIRS) {
         ctx.fillStyle = '#120f16'; ctx.fillRect(sx + ts * 0.15, sy + ts * 0.15, ts * 0.7, ts * 0.7);
         ctx.fillStyle = '#6a5a45';
@@ -2105,8 +2307,9 @@ function frame(now) {
     const sx = (e.vx + e.bx + 0.5 - camX) * ts, sy = (e.vy + e.by + 0.5 - camY) * ts;
     const f = flashes.get(e);
     ctx.globalAlpha = f && now - f < 150 ? 0.4 : 1;
-    drawEmoji(m.ch, sx, sy, ts * (m.boss || m.mid ? 0.95 : 0.74));
+    drawEmoji(m.ch, sx, sy, ts * (m.boss || m.mid || e.elite ? 0.95 : 0.74));
     ctx.globalAlpha = 1;
+    if (e.elite) drawEmoji('👑', sx + ts * 0.3, sy - ts * 0.3, ts * 0.32);
     if (e.hp < e.maxHp) {
       ctx.fillStyle = '#000a'; ctx.fillRect(sx - ts * 0.4, sy - ts * 0.52, ts * 0.8, 4);
       ctx.fillStyle = '#e05050'; ctx.fillRect(sx - ts * 0.4, sy - ts * 0.52, ts * 0.8 * Math.max(0, e.hp / e.maxHp), 4);
@@ -2186,7 +2389,7 @@ const $ = id => document.getElementById(id);
 function updateHud() {
   if (!S) return;
   const p = S.p;
-  $('floor').textContent = `B${S.depth}F${S.rule ? ' ' + RULES[S.rule].ch : ''}${S.mode === 'daily' ? ' 📅' : ''}${S.won ? ' 🏆' : ''}`;
+  $('floor').textContent = `B${S.depth}F${S.rule ? ' ' + RULES[S.rule].ch : ''}${S.quest ? ' 📜' : ''}${S.mode === 'daily' ? ' 📅' : ''}${S.won ? ' 🏆' : ''}`;
   $('lv').textContent = `${cls().ch}Lv${p.lv}`;
   $('gold').textContent = `💰${p.gold || 0}${p.keys ? ` 🔑${p.keys}` : ''}${S.pet ? ` ${S.pet.ch}${S.pet.hp}` : ''}`;
   $('stats').textContent = `攻${pAtk()} 防${pDef()}${p.poison ? ' ☠毒' : ''}${p.para ? ' ⚡麻痺' : ''}${p.conf ? ' 💫混乱' : ''}${p.sleep ? ' 💤睡眠' : ''}`;
@@ -2353,12 +2556,22 @@ function showRules(back) {
 <li>🧙 旅の商人はB3F・B7F・B11F…（4階ごと）にいる。ぶつかると店が開く（ターンは進まない）</li>
 <li>品物：回復薬30G・灯油25G・爆弾30G・投げ星×3 20G・鍵35G・強化の巻物70G（1つ）・その階限りの装備品1つ</li>
 <li>サービス：🔍鑑定${SHOP_FEE.identify}G・🕯️解呪${SHOP_FEE.uncurse}G・⚒️鍛冶${SHOP_FEE.smith}G（どれも何度でも）</li>
-<li>💰 売る：持ち物を買値の半分くらいで売れる（回復薬${SELL.potion}G・灯油${SELL.oil}G・爆弾${SELL.bomb}G・投げ星×3 ${SELL.star}G・鍵${SELL.key}G・矢×${ARROW_BUY} ${SELL.arrow}G）。🎒の薬・巻物は未鑑定${SELL_BAG.unknown}G・鑑定済み${SELL_BAG.known}G・悪いもの${SELL_BAG.bad}G。装備は売れない</li></ul>
+<li>💰 売る：持ち物を買値の半分くらいで売れる（回復薬${SELL.potion}G・灯油${SELL.oil}G・爆弾${SELL.bomb}G・投げ星×3 ${SELL.star}G・鍵${SELL.key}G・矢×${ARROW_BUY} ${SELL.arrow}G）。🎒の薬・巻物は未鑑定${SELL_BAG.unknown}G・鑑定済み${SELL_BAG.known}G・悪いもの${SELL_BAG.bad}G。装備は売れない</li>
+<li>📜 依頼：商人ひとりにつき1つ、依頼を受けられる（下の「商人の依頼」参照）</li></ul>
+<h3>商人の依頼</h3>
+<ul><li>店の「📜 依頼を受ける」で、2つの依頼から1つを選んで受ける。受けられるのは<b>商人ひとりにつき1つ</b>、同時に持てるのも1つだけ</li>
+<li>期限は<b>${QUEST_SPAN}階先（次の商人の階）</b>。達成するとその場で報酬（40＋階×5 Gと、回復薬・爆弾・灯油・鍵のどれか1つ）がもらえる</li>
+${Object.keys(QUESTS).map(k => `<li>${QUESTS[k].ch} ${{ hunt: `決まった敵を${QUEST_HUNT}体倒す（期限の階に着くまで）`, elite: '精鋭（中ボス）を1体倒す（期限の階に着くまで）', reach: `期限の階に着いたとき、灯油が${QUEST_OIL}以上残っている`, nopotion: '期限の階に着くまで回復薬を使わない（使った時点で失敗）' }[k]}</li>`).join('')}
+<li>受けている依頼と進み具合はメニューで見られる（階数の横に📜が出る）。間に合わなければ失敗するが、罰はない</li></ul>
 <h3>宝箱・イベント・仲間</h3>
 <ul>${Object.values(NPCS).filter(n => n.ch !== '🧙').map(n => `<li>${n.ch} ${n.name}：${n.desc}</li>`).join('')}
 <li>🔑 鍵は宝箱のある階に落ちていることが多い。商人からも買える</li>
 <li>🐕 仲間は自分についてきて、隣の敵を自動で攻撃する。敵に狙われることもあり、HPが0になるといなくなる。階を降りるとHPが10回復し、深い階ほど強くなる。仲間のいるマスへ進むと入れ替わる</li>
-<li>賭けの祠の結果：攻撃+1・防御+1・装備品・60G（当たり）／毒・敵が2体出る・灯油-30（はずれ）</li></ul>
+<li>賭けの祠の結果：攻撃+1・防御+1・装備品・60G（当たり）／毒・敵が2体出る・灯油-30（はずれ）</li>
+<li>イベント（祭壇・泉・祠・檻・囚われた冒険者・謎解きの扉・呪われた宝物庫）はB2F以降、番人・ボスのいない階に40%で1つ置かれる</li>
+<li>🧝 囚われた冒険者のお礼：回復薬2つ／30＋階×5 G／その階の地図と灯油+40 のどれか。化けた魔物は精鋭（下の「中ボス・ボスと深層」参照）になって襲ってくる</li>
+<li>🚪 謎解きの扉：正解なら装備品（いまの階+3相当）と20＋階×3 G。不正解は3＋階÷2のダメージ（HPは1残る）</li>
+<li>🏺 呪われた宝物庫：装備品2つ（いまの階+4相当）と40＋階×5 G</li></ul>
 <h3>罠と隠し部屋</h3>
 <ul><li>罠は見えない。灯りで照らしている<b>2.5マス以内</b>の罠は、1ターンごとに<b>${Math.round(TRAP_FIND * 100)}%</b>で見つかる。⏳待つと周りを調べるので<b>${Math.round(TRAP_FIND_WAIT * 100)}%</b>に上がる。盗賊（と忍）はどちらも+${Math.round(TRAP_FIND_THIEF * 100)}%</li>
 <li><b>見つけた罠は踏んでも作動しない</b>（画面に表示される）。見つけていない罠を踏むと作動して消える。怪しい通路では待って調べてから進むとよい</li>
@@ -2368,9 +2581,11 @@ ${Object.values(TRAPS).map(t => `<li>${t.ch} ${t.name}：${t.desc}</li>`).join('
 <p>B2F以降、ボスのいない階は35%で特殊な階になる（画面上の階数の横にマークが出る）。</p>
 <ul>${Object.values(RULES).map(r => `<li>${r.ch} ${r.name}：${r.desc}</li>`).join('')}</ul>
 <h3>中ボス・ボスと深層</h3>
-<ul><li>5階ごと（B5F・B15F…）に<b>番人</b>（🕷️灯喰らい：灯油を吸う／🦂大サソリ：毒）、10階ごとに<b>👁️深淵の目</b>（眷属を呼ぶ）がいる</li>
+<ul><li>👑 <b>精鋭（中ボス）</b>：B${ELITE_MIN}F以降の番人・ボスのいない階には、${Math.round(ELITE_RATE * 100)}%で普通の敵より強い精鋭が1体いる（王冠のマーク。階に着くと知らせが出る）。HP×${ELITE_HP}・攻撃+2・防御+1で、倒すと経験値${ELITE_XP}倍と装備品（いまの階+2相当）が手に入る</li>
+<li>5階ごと（B5F・B15F…）に<b>番人</b>（🕷️灯喰らい：灯油を吸う／🦂大サソリ：毒）、10階ごとに<b>👁️深淵の目</b>（眷属を呼ぶ）がいる</li>
 <li>番人・ボスの階には階段がなく、倒すとその場所に階段が現れ、装備品を落とす</li>
-<li>B${MAX_FLOOR}Fの深淵の目を倒すと踏破。深層（B11F〜）では新しい敵が現れ、深いほど敵が強くなり続ける</li></ul>
+<li>B${MAX_FLOOR}Fの深淵の目を倒すと踏破。深層（B11F〜）では新しい敵（🌑🧟🧛🐉）が現れ、深いほど敵が強くなり続ける</li>
+<li>深層は装備品が出やすく（各階60%、ふつうは40%）、深層でしか見つからない装備（${Object.values(EQUIPS).filter(e => e.min > MAX_FLOOR).map(e => `${e.ch}${e.name}`).join('・')}）がある</li></ul>
 <h3>職業</h3>
 <ul>${BASE_CLASSES.map(k => { const c = CLASSES[k]; return `<li>${c.ch} <b>${c.name}</b>（HP${c.hp} 攻${c.atk} 防${c.def} 灯${c.oil}）：${c.desc} 固有技は${SKILLS[SIG_SKILL[k]].ch}${SKILLS[SIG_SKILL[k]].name}</li>`; }).join('')}</ul>
 <h3>上位ジョブ（転職）</h3>
@@ -2458,6 +2673,8 @@ function resume(saved) {
   for (const it of S.items) if (it.seals) it.seals = fixSeals(it.seals);
   if (!S.chal) S.chal = {};
   if (!S.used) S.used = {};
+  if (!S.swamp) S.swamp = []; // 毒沼の階がなかった頃のセーブ
+  if (S.quest === undefined) S.quest = null; // 依頼がなかった頃のセーブ
   if (S.won && !S.returned && S.depth === MAX_FLOOR && !S.enemies.some(e => e.kind === 'boss') && !S.map.includes(STAIRS)) {
     // 旧バージョンで踏破済みのセーブ: 階段を出しておく
     const i = S.map.indexOf(FLOOR); if (i >= 0) S.map[i] = STAIRS;
@@ -2635,7 +2852,8 @@ function showMenu(more) {
   const sks = S.p.skills || [], learned = sks.map(k => `<p><b>${SKILLS[k].ch} ${SKILLS[k].name}</b>（${skType(SKILLS[k])}）<br>${SKILLS[k].desc}</p>`).join('');
   const eqHtml = ['weapon', 'armor', 'charm'].map(sl => { const c = curEquip(sl); return `<p><b>${SLOT_NAME[sl]}</b>：${c ? `${eqLabel(c)}（${eqFullDesc(c)}）` : 'なし'}</p>`; }).join('');
   const petHtml = S.pet ? `<p>${S.pet.ch} <b>${S.pet.name}</b>（HP${S.pet.hp}/${S.pet.maxHp} 攻${S.pet.atk}）</p>` : '';
-  const rule = S.rule ? `<p>${RULES[S.rule].ch} <b>${RULES[S.rule].name}</b>：${RULES[S.rule].desc}</p>` : '';
+  const rule = (S.rule ? `<p>${RULES[S.rule].ch} <b>${RULES[S.rule].name}</b>：${RULES[S.rule].desc}</p>` : '')
+    + (S.quest ? `<p>📜 <b>依頼</b>：${questText(S.quest)}${questProgress(S.quest)}<br>期限：${questDue(S.quest)}　報酬：${questReward(S.quest)}</p>` : '');
   const btns = [['続ける', () => {}, true], ['🗺️ 地図を見る', showMap], ['📘 ルール解説', () => showRules(() => {})]];
   if (canPromote()) btns.push([`⭐ ${CLASSES[ADV_OF[S.cls]].name}に転職する`, showPromote]);
   if (S.won) btns.push(['🏆 帰還して冒険を終える', returnHome]);

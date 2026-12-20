@@ -58,6 +58,7 @@ pnpm test:e2e -g "商人"
 - `upgrades.test.ts` … 永続強化の上限・費用・新しい強化の効果
 - `sell-books.test.ts` … 商人に売る・職業の固有技・📕秘伝書と秘伝の技
 - `skill-events.test.ts` … 技の手に入れ方（技なしで始まり、🗿修行の石碑などの出来事で覚える）
+- `quests-events.test.ts` … 階のテーマ（❄️氷・🟢毒沼）・新しいイベント（囚われた冒険者・謎解きの扉・呪われた宝物庫）・👑精鋭（中ボス）・深層の敵と装備・📜商人の依頼
 
 ### E2E テスト（`tests/e2e/`、Playwright）
 
@@ -72,6 +73,7 @@ pnpm test:e2e -g "商人"
 - 合成・難易度と縛り・統計画面・機能ごとの踏破率・メニューの折りたたみ（`features.spec.ts`）
 - 強化画面の全項目が押せること・新しい強化が次の冒険に効くこと（`upgrades.spec.ts`）
 - 商人に売る・🗿修行の石碑で技を選ぶ・📕秘伝書と、技が増えても技ボタンがはみ出さないこと（`skills-shop.spec.ts`）
+- 📜商人の依頼を受ける・謎解きの扉・囚われた冒険者・呪われた宝物庫・精鋭と氷/毒沼の階の表示（`events.spec.ts`）
 - 主要画面のスクリーンショットを `test-results/screenshots/<画面サイズ>/` に保存
 
 `playwright install` を使わず手元の Chromium で動かしたいときは、`PLAYWRIGHT_CHROMIUM_PATH=/path/to/chrome pnpm test:e2e` のように指定します。
