@@ -129,6 +129,7 @@ GitHub Pages は `master` のルートをそのまま公開します（Jekyll �
 | `hp, maxHp, atk, def` | 基本値（装備・技の補正は `pAtk()`・`pDef()` で足す。`maxHp` は装飾品の HP も含んだ値） |
 | `lv, xp, next` | レベル・経験値・次のレベルまで |
 | `oil, maxOil` | 灯油の残りと最大量 |
+| `darkT` | 灯油 0 のまま続けて過ごしたターン数（闇のダメージ `darkDmg` が増える。灯油が戻ると 0。古いセーブにはない＝0） |
 | `poison, para, conf, sleep` | 状態異常の残りターン |
 | `guard` | 構え・守護の祈りの残りターン |
 | `rage` | 雄叫び（攻撃+2）の残りターン（古いセーブにはない＝0） |
