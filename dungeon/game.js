@@ -2444,6 +2444,7 @@ function resume(saved) {
   if (!S.mode) S.mode = 'normal';
   if (!S.p.skills) S.p.skills = []; // 技は出来事で覚えるもの。古いセーブで覚えていた技はそのまま残す
   if (!S.p.cd) S.p.cd = {};
+  if (S.p.darkT === undefined) S.p.darkT = 0; // 闇の深さがなかった頃のセーブは、闇に入ったばかりとして扱う
   if (S.p.maxMp === undefined) S.p.mp = S.p.maxMp = mpMax(baseCls(), S.p.lv); // MP がない古いセーブは満タンで始める
   if (!S.lastDir) S.lastDir = [0, 1];
   if (!S.p.eq) S.p.eq = { weapon: null, armor: null, charm: null };

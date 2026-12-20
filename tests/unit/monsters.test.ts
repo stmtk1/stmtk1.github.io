@@ -185,12 +185,13 @@ test("闇は長くいるほど深まり、DARK_RAMP ターンごとに闇のダ�
   assert.equal(g.run("S.p.hp"), 498, "闇に 61 ターン目で 2 ダメージ");
 });
 
-test("灯油が戻ると闇の深さは0に戻り、古いセーブ（闇の深さなし）は0として扱う", () => {
+test("灯油が戻ると闇の深さは0に戻り、闇の深さのない古いセーブも再開でき0として扱う", () => {
   const g = start();
   g.run("S.enemies = []; S.p.oil = 5; S.p.darkT = 100; S.turns = 0; S.p.hp = 50; S.p.maxHp = 50");
   g.run("endTurn()");
   assert.equal(g.run("S.p.darkT"), 0);
-  g.run("delete S.p.darkT; S.p.oil = 0; S.turns = 1");
+  g.run("const old = JSON.parse(JSON.stringify(S)); delete old.p.darkT; old.p.oil = 0; old.turns = 1; resume(old)");
+  assert.equal(g.run("S.p.darkT"), 0, "古いセーブは resume() で 0 が補われる");
   g.run("endTurn()");
   assert.equal(g.run("S.p.darkT"), 1);
   assert.equal(g.run("S.p.hp"), 49, "深さ0の闇は1ダメージ");
