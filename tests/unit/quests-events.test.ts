@@ -54,6 +54,14 @@ test("氷の階で滑った先のアイテムを拾い、氷の階でなけれ�
   g2.run("rnd = Math.random"); // 落とし穴なら滑る判定より先に止まる（迷宮生成には固定値を使わない）
   g2.run("playerAct(1, 0)");
   assert.equal(g2.run("S.depth"), d0 + 1, "落とし穴で下の階へ");
+  // 階段に乗ったら滑らずに降りる
+  const g4 = start();
+  const [sx, sy] = floorAt(g4, 1, 0); floorAt(g4, 2, 0);
+  g4.run(`S.rule = 'ice'; S.npcs = []; S.pet = null; S.map[idx(${sx}, ${sy})] = STAIRS`);
+  const d4 = g4.run("S.depth");
+  g4.run("(() => { let first = true; const r = rnd; rnd = () => first ? (first = false, 0.1) : r(); })()");
+  g4.run("playerAct(1, 0)");
+  assert.equal(g4.run("S.depth"), d4 + 1, "階段で滑り抜けない");
   // 氷でない階
   const g3 = start();
   floorAt(g3, 1, 0); floorAt(g3, 2, 0);

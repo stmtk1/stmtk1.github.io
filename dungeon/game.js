@@ -966,9 +966,9 @@ function playerAct(dx, dy) {
     if (petAt(tx, ty)) { S.pet.x = p.x; S.pet.y = p.y; } // 仲間とは入れ替わる
     p.x = tx; p.y = ty;
     stepOn(tx, ty);
-    // 氷の階: 同じ向きにもう1マス滑る（壁・敵・置き物・仲間があれば止まる）
+    // 氷の階: 同じ向きにもう1マス滑る（壁・敵・置き物・仲間があれば止まる。階段に乗ったら滑らない）
     const sx = tx + dx, sy = ty + dy;
-    if (S.rule === 'ice' && !S.fall && rnd() < ICE_SLIP && walkable(sx, sy) && !blockedAt(sx, sy)) {
+    if (S.rule === 'ice' && !S.fall && tile(tx, ty) !== STAIRS && rnd() < ICE_SLIP && walkable(sx, sy) && !blockedAt(sx, sy)) {
       p.x = sx; p.y = sy; log('❄️ 氷で足が滑った！');
       stepOn(sx, sy);
     }
